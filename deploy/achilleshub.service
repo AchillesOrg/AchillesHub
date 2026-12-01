@@ -1,0 +1,18 @@
+[Unit]
+Description=AchillesHub Self-Hostable Git Forge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=achilleshub
+Group=achilleshub
+WorkingDirectory=/var/lib/achilleshub
+ExecStart=/usr/local/bin/achilleshub serve --host 127.0.0.1 --port 3000 --data /var/lib/achilleshub/data
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

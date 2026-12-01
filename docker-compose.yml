@@ -1,0 +1,23 @@
+services:
+  achilleshub:
+    build: .
+    container_name: achilleshub
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - achilleshub_data:/data
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: achilleshub-tunnel
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    depends_on:
+      - achilleshub
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+
+volumes:
+  achilleshub_data:
