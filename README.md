@@ -1,6 +1,6 @@
 # AchillesHub
 
-**AchillesHub** (`achilleshub`) is a fast, zero-dependency, self-hostable GitHub alternative with first-class support for the entire **Achilles** programming language ecosystem and out-of-the-box **Cloudflare Tunnel** deployment.
+**AchillesHub** (`achilleshub`) is a fast, zero-dependency, self-hostable Git forge with accurate Achilles language detection, Git Smart HTTP, a terminal CLI/TUI (`ah` / `achhub`), and Cloudflare Tunnel support.
 
 Built in pure Python 3.10+ stdlib + SQLite3 + system `git` & `git-http-backend` (`dependencies = []`).
 
@@ -8,25 +8,13 @@ Built in pure Python 3.10+ stdlib + SQLite3 + system `git` & `git-http-backend` 
 
 ## Highlights
 
-- **Accurate Achilles Language Detection** — Never mislabels AUPL as `100% Shell`. Byte-weighted language breakdown across your repository tree (automatically ignoring `.git`, `build/`, `dist/`, `node_modules/`, and lockfiles).
-- **First-Class Achilles Languages**:
-  | Language | Extensions | Color |
-  | --- | --- | --- |
-  | **AUPL** | `.aupl`, `.bits` | `#FF6B35` |
-  | **Kestral** | `.kes` | `#38BDF8` |
-  | **SayLang** | `.say`, `.saylang`, `.pl` (heuristic vs Perl) | `#A78BFA` |
-  | **ACH-Cpp** | `.ach` | `#F43F5E` |
-  | **AchillesPY** | `.apy` | `#FACC15` |
-  | **FirePot** | `.fp` | `#FB923C` |
-  | **AchillesPseudocode** | `.pseudo`, `.kap` | `#34D399` |
-  | **DPL** | `.dpl` | `#C084FC` |
-  | **AchSH** | `.ash` | `#2DD4BF` |
-  | **KilnSH** | `.ksh` | `#94A3B8` |
-- **DPL Licence Sidebar Cards** — Automatically parses `.dpl` files (`LICENSE.dpl`, `dpl-6.7.dpl`, etc.) into crisp **Permits / Requires / Forbids** pills in the repository sidebar.
-- **Offline Explain Panel** — Every Achilles language file includes a deterministic offline **Explain** drawer in the code viewer (no external binaries or API keys required).
+- **Accurate Language Detection** — Byte-weighted language breakdown across your repository tree (automatically ignoring `.git`, `build/`, `dist/`, `node_modules/`, and lockfiles). Recognizes standard languages alongside the Achilles ecosystem (`AUPL`, `Kestral`, `SayLang`, `ACH-Cpp`, `AchillesPY`, `FirePot`, `AchillesPseudocode`, `DPL`, `AchSH`, `KilnSH`).
+- **Optional Language Highlighting (`/settings`)** — Achilles languages are displayed identically to every other language by default. Enable **Highlight Achilles languages** in `/settings` if you want subtle badges on AchillesOrg languages.
+- **DPL Licence Sidebar Cards** — Parses `.dpl` files (`LICENSE.dpl`, `dpl-6.7.dpl`, etc.) into **Permits / Requires / Forbids** summaries in the repository sidebar.
+- **Offline Explain Panel** — Deterministic offline **Explain** drawer in the code viewer for supported Achilles language files (no external binaries or API keys required).
 - **Real Git Smart HTTP** — Full `git clone` and authenticated `git push` over HTTP(S) using `git-http-backend`, with Personal Access Tokens (PATs) and private repository access control.
-- **One-Click GitHub Import** — Import any existing repository (e.g. `https://github.com/AchillesOrg/AUPL`) via the Web UI, CLI, or `/api/import`.
-- **Cloudflare Tunnel Ready** — Reverse-proxy aware (`X-Forwarded-Proto`, `X-Forwarded-Host`), so clone URLs automatically display `https://git.your-domain.com/<owner>/<repo>.git`.
+- **Terminal CLI & TUI (`ah` / `achhub`)** — Zero-dependency GitHub-CLI-style terminal client and interactive `curses` TUI for browsing repositories, viewing language bars, cloning, and managing issues.
+- **Cloudflare Tunnel Ready** — Reverse-proxy aware (`X-Forwarded-Proto`, `X-Forwarded-Host`), so clone URLs automatically display `https://hub.mandrusia.tech/<owner>/<repo>.git`.
 
 ---
 
@@ -51,32 +39,97 @@ Open `http://localhost:3000` in your browser.
 
 ---
 
+## Git Clone & Push
+
+### Clone a public repository
+
+```bash
+git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git
+```
+
+### Push changes (using a Personal Access Token)
+
+Generate a token at `/settings/tokens` (or via `achilleshub create-token <user> --label laptop`), then use it as your HTTP password:
+
+```bash
+git remote set-url origin https://hub.mandrusia.tech/AchillesOrg/AUPL.git
+git push -u origin main
+# Username: <your-username>
+# Password: <your-ach_...-token>
+```
+
+Or clone/push a private repository non-interactively with a Bearer header:
+
+```bash
+git -c "http.extraheader=Authorization: Bearer $ACHILLESHUB_TOKEN" clone https://hub.mandrusia.tech/AchillesOrg/PrivateRepo.git
+```
+
+---
+
+## Terminal CLI & TUI (`ah` / `achhub`)
+
+Installing the package registers both `ah` and `achhub` as terminal commands. Configuration is stored in `~/.config/achilleshub/cli.json` (`chmod 600`) and defaults to `https://hub.mandrusia.tech`. You can override settings with `ACHILLESHUB_HOST` and `ACHILLESHUB_TOKEN`.
+
+### Interactive TUI
+
+Run `ah` (or `achhub`) with no arguments in an interactive terminal to launch the minimalist `curses` TUI:
+
+```bash
+ah
+```
+
+Keybindings inside the TUI:
+- `j` / `k` or `Up` / `Down` — Navigate repositories
+- `/` — Filter/search repositories (`Enter` to keep filter, `Esc` to clear)
+- `i` — Toggle issues view for the selected repository
+- `c` — Clone the selected repository into the current directory
+- `o` — Open the selected repository in your browser
+- `r` — Refresh repository list
+- `q` — Quit
+
+### CLI Commands
+
+```bash
+# Authenticate (interactive if flags are omitted)
+ah auth login --host https://hub.mandrusia.tech --username alice --token ach_...
+ah auth status
+
+# Repositories
+ah repo list
+ah repo clone AchillesOrg/AUPL [dest]
+ah repo create AchillesOrg/MyProject --desc "New project" [--private]
+ah repo import https://github.com/AchillesOrg/AUPL --owner AchillesOrg --name AUPL
+ah repo langs AchillesOrg/AUPL
+
+# Issues
+ah issue list AchillesOrg/AUPL [--state open|closed|all]
+ah issue create AchillesOrg/AUPL --title "Fix parser edge case" --body "Details..."
+
+# Open in browser
+ah open [AchillesOrg/AUPL]
+```
+
+---
+
 ## Cloudflare Tunnel Deployment Guide
 
 AchillesHub automatically inspects `X-Forwarded-Proto` and `X-Forwarded-Host`, so Git clone URLs and links seamlessly use your public `https://` tunnel hostname.
 
 ### Option A: Instant Quick Tunnel (No Domain Required)
 
-Great for instant sharing or testing:
-
 ```bash
 chmod +x scripts/tunnel.sh
 ./scripts/tunnel.sh
 ```
 
-`cloudflared` will print a public `https://<random>.trycloudflare.com` URL connected to your local AchillesHub instance.
-
 ### Option B: Permanent Custom Domain via Cloudflare Zero Trust Dashboard
 
 1. In the **Cloudflare Zero Trust Dashboard**, go to **Networks → Tunnels → Create a tunnel** (Cloudflared).
 2. Name the tunnel (e.g. `achilleshub`) and copy the **Tunnel Token**.
-3. Under **Public Hostname**, add your domain (e.g. `git.yourdomain.com`) pointing to:
-   - **Type:** `HTTP`
-   - **URL:** `127.0.0.1:3000` (or `achilleshub:3000` when using Docker Compose).
+3. Under **Public Hostname**, add your domain (e.g. `hub.mandrusia.tech`) pointing to `http://127.0.0.1:3000` (or `http://achilleshub:3000` in Docker Compose).
 4. Run AchillesHub with the tunnel:
 
 ```bash
-# Directly on your machine:
 ./scripts/tunnel.sh --token "$CLOUDFLARE_TUNNEL_TOKEN"
 
 # Or with Docker Compose:
@@ -84,18 +137,9 @@ export CLOUDFLARE_TUNNEL_TOKEN="your-token-here"
 docker compose --profile tunnel up -d
 ```
 
-### Option C: Named Tunnel via CLI (`cloudflared tunnel create`)
-
-```bash
-cloudflared tunnel login
-cloudflared tunnel create achilleshub
-cloudflared tunnel route dns achilleshub git.yourdomain.com
-./scripts/tunnel.sh --tunnel achilleshub
-```
-
 ---
 
-## CLI Reference
+## Server CLI Reference
 
 ```bash
 achilleshub serve [--host 0.0.0.0] [--port 3000] [--data ./data]
@@ -108,8 +152,12 @@ achilleshub create-token <username> --label <name> [--data ./data]
 ## JSON REST API
 
 - `GET /api/health` — Server health & version
+- `GET /api/me` — Authenticated user profile (Bearer / Basic / session)
 - `GET /api/repos` — List visible repositories with language breakdowns and clone URLs
-- `GET /api/repos/<owner>/<repo>/languages` — Byte-weighted Achilles language breakdown
+- `POST /api/repos` — Create a new repository (requires auth)
+- `GET /api/repos/<owner>/<repo>/languages` — Byte-weighted language breakdown
+- `GET /api/repos/<owner>/<repo>/issues` — List repository issues (`?state=open|closed|all`)
+- `POST /api/repos/<owner>/<repo>/issues` — Create a repository issue (requires auth)
 - `POST /api/import` — Import a repository from a Git URL (`{"url": "...", "owner": "AchillesOrg", "name": "AUPL"}`)
 
 ## Running Tests

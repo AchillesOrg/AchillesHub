@@ -7,6 +7,7 @@ import mimetypes
 import os
 import re
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlparse
@@ -61,8 +62,11 @@ from .templates import (
     render_prs_list,
     render_register_page,
     render_repo_tree,
+    render_settings_page,
     render_tokens_page,
 )
+
+HIGHLIGHT_COOKIE_NAME = "ach_highlight_langs"
 
 GIT_HTTP_RE = re.compile(
     r"^/([^/]+)/([^/]+)\.git/(info/refs|git-upload-pack|git-receive-pack|HEAD|objects/.+)$"
@@ -208,6 +212,18 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return True
         return user is not None
 
+    def _highlight_achilles(self) -> bool:
+        cookie_header = self.headers.get("Cookie")
+        if not cookie_header:
+            return False
+        cookie = SimpleCookie()
+        try:
+            cookie.load(cookie_header)
+        except Exception:
+            return False
+        morsel = cookie.get(HIGHLIGHT_COOKIE_NAME)
+        return bool(morsel and morsel.value == "1")
+
     # ---- HTTP Methods ----
 
     def do_HEAD(self) -> None:
@@ -227,6 +243,22 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         # 2. JSON API
         if path == "/api/health":
             self._send_json({"status": "ok", "service": "achilleshub", "version": __version__})
+            return
+
+        if path == "/api/me":
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            self._send_json(
+                {
+                    "user": {
+                        "username": user["username"],
+                        "email": user.get("email", ""),
+                        "is_admin": bool(user.get("is_admin")),
+                    }
+                }
+            )
             return
 
         if path == "/api/repos":
@@ -257,8 +289,25 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._send_json({"owner": repo["owner"], "repo": repo["name"], "languages": langs})
             return
 
+        m_api_issues = re.match(r"^/api/repos/([^/]+)/([^/]+)/issues$", path)
+        if m_api_issues:
+            owner, name = m_api_issues.group(1), m_api_issues.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            state_filter = (qs.get("state") or ["open"])[0]
+            issues = self.db.list_issues(repo["id"], state=None if state_filter == "all" else state_filter)
+            self._send_json({"owner": repo["owner"], "repo": repo["name"], "issues": issues})
+            return
+
         # 3. Core Web UI routes
         user = get_current_user(self.db, self.headers)
+        highlight_achilles = self._highlight_achilles()
 
         if path == "/":
             q = (qs.get("q") or [""])[0].strip()
@@ -266,7 +315,12 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             for r in repos:
                 r["languages"] = self.app.repo_languages(r)
             orgs = self.db.list_orgs()
-            self._send_html(render_home(repos, orgs, user=user, query=q))
+            self._send_html(render_home(repos, orgs, user=user, query=q, highlight_achilles=highlight_achilles))
+            return
+
+        if path == "/settings":
+            saved = (qs.get("saved") or [""])[0] == "1"
+            self._send_html(render_settings_page(user=user, highlight_achilles=highlight_achilles, saved=saved))
             return
 
         if path == "/login":
@@ -299,7 +353,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         # 4. Repository & Owner routes
         parts = [p for p in path.strip("/").split("/") if p]
         if len(parts) == 1:
-            self._handle_owner_page(parts[0], user)
+            self._handle_owner_page(parts[0], user, highlight_achilles=highlight_achilles)
             return
 
         if len(parts) >= 2:
@@ -313,7 +367,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if not self._can_read_repo(repo, user):
                 self._send_401_basic("Private repository")
                 return
-            self._handle_repo_get(repo, parts[2:], qs, user)
+            self._handle_repo_get(repo, parts[2:], qs, user, highlight_achilles=highlight_achilles)
             return
 
         self._send_404()
@@ -328,7 +382,64 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._handle_git_smart_http(m_git, parsed.query)
             return
 
-        # 2. JSON API Import
+        # 2. JSON API POST routes
+        if path == "/api/repos":
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            try:
+                payload = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            owner = (payload.get("owner") or user["username"]).strip()
+            name = (payload.get("name") or "").strip()
+            description = (payload.get("description") or "").strip()
+            is_private = bool(payload.get("is_private", False))
+            try:
+                owner = validate_slug(owner, "owner")
+                name = validate_slug(name, "repository name")
+                if self.db.get_repo(owner, name):
+                    self._send_json({"error": f"Repository {owner}/{name} already exists."}, status=409)
+                    return
+                create_bare_repo(self.app.data_dir, owner, name)
+                repo = self.db.create_repo(owner, name, description=description, is_private=is_private)
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            self._send_json(
+                {"repo": repo, "clone_url": f"{self._external_base_url()}/{owner}/{name}.git"},
+                status=201,
+            )
+            return
+
+        m_api_issues_post = re.match(r"^/api/repos/([^/]+)/([^/]+)/issues$", path)
+        if m_api_issues_post:
+            owner, name = m_api_issues_post.group(1), m_api_issues_post.group(2)
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            try:
+                payload = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            title = (payload.get("title") or "").strip()
+            body_text = (payload.get("body") or "").strip()
+            labels = (payload.get("labels") or "").strip()
+            if not title:
+                self._send_json({"error": "Issue title is required"}, status=400)
+                return
+            iss = self.db.create_issue(repo["id"], title, body_text, user["username"], labels=labels)
+            self._send_json({"issue": iss}, status=201)
+            return
+
         if path == "/api/import":
             try:
                 payload = json.loads(self._read_body().decode("utf-8"))
@@ -390,6 +501,15 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if tok:
                 self.db.delete_session(tok)
             self._redirect("/", [("Set-Cookie", f"{SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly")])
+            return
+
+        if path == "/settings":
+            form = self._parse_form()
+            hl_val = "1" if form.get("highlight_achilles") == "1" else "0"
+            self._redirect(
+                "/settings?saved=1",
+                [("Set-Cookie", f"{HIGHLIGHT_COOKIE_NAME}={hl_val}; Path=/; Max-Age=31536000; SameSite=Lax")],
+            )
             return
 
         if path == "/settings/tokens":
@@ -529,7 +649,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(resp_body)
 
-    def _handle_owner_page(self, owner: str, user: dict[str, Any] | None) -> None:
+    def _handle_owner_page(self, owner: str, user: dict[str, Any] | None, highlight_achilles: bool = False) -> None:
         org = self.db.get_org(owner)
         acct = self.db.get_user_by_username(owner)
         if not org and not acct:
@@ -540,7 +660,16 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         repos = self.db.list_repos(owner=canonical, include_private=user is not None)
         for r in repos:
             r["languages"] = self.app.repo_languages(r)
-        self._send_html(render_owner_profile(canonical, desc, is_org=org is not None, repos=repos, user=user))
+        self._send_html(
+            render_owner_profile(
+                canonical,
+                desc,
+                is_org=org is not None,
+                repos=repos,
+                user=user,
+                highlight_achilles=highlight_achilles,
+            )
+        )
 
     def _handle_repo_get(
         self,
@@ -548,6 +677,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         rest: list[str],
         qs: dict[str, list[str]],
         user: dict[str, Any] | None,
+        highlight_achilles: bool = False,
     ) -> None:
         rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
         empty = is_empty_repo(rpath)
@@ -582,6 +712,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     issue_count=issue_count,
                     pr_count=pr_count,
                     user=user,
+                    highlight_achilles=highlight_achilles,
                 )
             )
             return
@@ -616,6 +747,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     issue_count=issue_count,
                     pr_count=pr_count,
                     user=user,
+                    highlight_achilles=highlight_achilles,
                 )
             )
             return
@@ -649,6 +781,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     issue_count=issue_count,
                     pr_count=pr_count,
                     user=user,
+                    highlight_achilles=highlight_achilles,
                 )
             )
             return

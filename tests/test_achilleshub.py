@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import contextlib
+import curses
+import io
 import json
 import os
+import stat
 import subprocess
 import tempfile
 import threading
+from typing import Any
 import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
 
+from achilleshub import ah_cli
 from achilleshub.auth import generate_pat, hash_password
 from achilleshub.git_ops import create_bare_repo
 from achilleshub.languages import (
@@ -191,11 +197,20 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         method: str = "GET",
         data: bytes | None = None,
         headers: dict[str, str] | None = None,
+        follow_redirects: bool = True,
     ) -> tuple[int, dict[str, str], str]:
         req = urllib.request.Request(f"{self.base_url}{path}", data=data, method=method)
         for k, v in (headers or {}).items():
             req.add_header(k, v)
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        handlers: list[Any] = [urllib.request.ProxyHandler({})]
+        if not follow_redirects:
+            handlers.append(_NoRedirect())
+        opener = urllib.request.build_opener(*handlers)
         try:
             with opener.open(req, timeout=10) as resp:
                 return resp.status, dict(resp.headers.items()), resp.read().decode("utf-8", errors="replace")
@@ -345,6 +360,202 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn("Add SayLang sample", pr_html)
         self.assertIn("hello from saylang", pr_html)
+
+    def test_settings_toggle_and_default_no_achilles_badges(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # Default (no cookie): AUPL is detected, but NO ach-badge is rendered anywhere
+        for url in ("/", "/AchillesOrg/AUPL", "/AchillesOrg/AUPL/blob/main/compiler/auplc.aupl"):
+            st, _, html_body = self._http(url)
+            self.assertEqual(st, 200)
+            self.assertIn("AUPL", html_body)
+            self.assertNotIn('<span class="ach-badge">Achilles</span>', html_body)
+
+        # GET /settings is accessible to guests and shows checkbox unchecked by default
+        st, _, settings_html = self._http("/settings")
+        self.assertEqual(st, 200)
+        self.assertIn("Highlight Achilles languages", settings_html)
+        self.assertNotIn('id="highlight_achilles" type="checkbox" name="highlight_achilles" value="1" checked', settings_html)
+
+        # POST /settings with highlight_achilles=1 sets cookie ach_highlight_langs=1
+        st, hdrs, _ = self._http(
+            "/settings",
+            method="POST",
+            data=b"highlight_achilles=1",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        set_cookie = hdrs.get("Set-Cookie", "")
+        self.assertIn("ach_highlight_langs=1", set_cookie)
+
+        # With cookie ach_highlight_langs=1, subtle monochrome Achilles badge appears
+        cookie_hdr = {"Cookie": "ach_highlight_langs=1"}
+        for url in ("/", "/AchillesOrg/AUPL", "/AchillesOrg/AUPL/blob/main/compiler/auplc.aupl"):
+            st, _, html_body = self._http(url, headers=cookie_hdr)
+            self.assertEqual(st, 200)
+            self.assertIn('<span class="ach-badge">Achilles</span>', html_body)
+
+        # POST /settings with highlight_achilles=0 turns it back off
+        st, hdrs, _ = self._http(
+            "/settings",
+            method="POST",
+            data=b"highlight_achilles=0",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertIn("ach_highlight_langs=0", hdrs.get("Set-Cookie", ""))
+
+        st, _, repo_html_off = self._http("/AchillesOrg/AUPL", headers={"Cookie": "ach_highlight_langs=0"})
+        self.assertEqual(st, 200)
+        self.assertNotIn('<span class="ach-badge">Achilles</span>', repo_html_off)
+
+    def _run_ah(self, argv: list[str], cfg_path: str) -> tuple[int, str, str]:
+        old_cfg = os.environ.get("ACHILLESHUB_CONFIG")
+        os.environ["ACHILLESHUB_CONFIG"] = cfg_path
+        out = io.StringIO()
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = ah_cli.main(argv)
+        finally:
+            if old_cfg is None:
+                os.environ.pop("ACHILLESHUB_CONFIG", None)
+            else:
+                os.environ["ACHILLESHUB_CONFIG"] = old_cfg
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_ah_cli_end_to_end(self) -> None:
+        self._populate_aupl_via_smart_http()
+        cfg_path = os.path.join(self.tmpdir.name, "cli.json")
+
+        # 1. ah auth login (non-interactive) + verify mode 600
+        rc, out, err = self._run_ah(
+            ["auth", "login", "--host", self.base_url, "--username", "alice", "--token", self.pat],
+            cfg_path,
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(os.path.isfile(cfg_path))
+        self.assertEqual(stat.S_IMODE(os.stat(cfg_path).st_mode), 0o600)
+
+        # 2. ah auth status
+        rc, out, err = self._run_ah(["auth", "status"], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Authenticated as alice", out)
+
+        # 3. ah repo list
+        rc, out, err = self._run_ah(["repo", "list"], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("AchillesOrg/AUPL", out)
+        self.assertIn("AUPL", out)
+
+        # 4. ah repo langs
+        rc, out, err = self._run_ah(["repo", "langs", "AchillesOrg/AUPL"], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("AUPL", out)
+        self.assertIn("█", out)
+
+        # 5. ah repo clone (including private repo using Bearer extraheader)
+        clone_dest = os.path.join(self.tmpdir.name, "ah_cloned_aupl")
+        rc, out, err = self._run_ah(["repo", "clone", "AchillesOrg/AUPL", clone_dest], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(os.path.isfile(os.path.join(clone_dest, "compiler", "auplc.aupl")))
+        # Token must NOT leak into .git/config
+        with open(os.path.join(clone_dest, ".git", "config"), "r", encoding="utf-8") as f:
+            self.assertNotIn(self.pat, f.read())
+
+        # 6. ah repo create
+        rc, out, err = self._run_ah(
+            ["repo", "create", "AchillesOrg/CliCreated", "--desc", "Created via ah CLI", "--private"],
+            cfg_path,
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Created AchillesOrg/CliCreated", out)
+        self.assertIsNotNone(self.server.app.db.get_repo("AchillesOrg", "CliCreated"))
+
+        # 7. ah issue create & list
+        rc, out, err = self._run_ah(
+            ["issue", "create", "AchillesOrg/AUPL", "--title", "CLI issue test", "--body", "Body text"],
+            cfg_path,
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Created issue #1", out)
+
+        rc, out, err = self._run_ah(["issue", "list", "AchillesOrg/AUPL"], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("CLI issue test", out)
+
+
+class TestAhTUIAndNonTTY(unittest.TestCase):
+    def test_tui_state_navigation_filter_and_modes(self) -> None:
+        repos = [
+            {
+                "owner": "AchillesOrg",
+                "name": "AUPL",
+                "description": "Universal language",
+                "is_private": False,
+                "default_branch": "main",
+                "languages": [{"name": "AUPL", "percent": 95.0, "bytes": 1024, "color": "#FF6B35"}],
+            },
+            {
+                "owner": "AchillesOrg",
+                "name": "Kestral",
+                "description": "Fast compiler",
+                "is_private": True,
+                "default_branch": "main",
+                "languages": [{"name": "Kestral", "percent": 100.0, "bytes": 512, "color": "#38BDF8"}],
+            },
+        ]
+        state = ah_cli.TUIState("https://hub.mandrusia.tech", repos=repos)
+        self.assertEqual(state.selected_repo()["name"], "AUPL")
+
+        # Navigate down / up with j / k
+        self.assertIsNone(state.handle_key(ord("j")))
+        self.assertEqual(state.selected_repo()["name"], "Kestral")
+        self.assertIsNone(state.handle_key(ord("k")))
+        self.assertEqual(state.selected_repo()["name"], "AUPL")
+
+        # Filter with /
+        self.assertIsNone(state.handle_key(ord("/")))
+        self.assertEqual(state.mode, "filter")
+        for ch in "kestral":
+            state.handle_key(ord(ch))
+        state.handle_key(10)  # Enter
+        self.assertEqual(state.mode, "repos")
+        self.assertEqual(len(state.filtered_repos()), 1)
+        self.assertEqual(state.selected_repo()["name"], "Kestral")
+
+        # Toggle issues view with i, exit issues with q (returns to repos, doesn't quit)
+        self.assertEqual(state.handle_key(ord("i")), "load_issues")
+        self.assertEqual(state.mode, "issues")
+        self.assertIsNone(state.handle_key(ord("q")))
+        self.assertEqual(state.mode, "repos")
+
+        # Actions: clone, open, refresh, quit
+        self.assertEqual(state.handle_key(ord("c")), "clone")
+        self.assertEqual(state.handle_key(ord("o")), "open")
+        self.assertEqual(state.handle_key(ord("r")), "refresh")
+        self.assertEqual(state.handle_key(ord("q")), "quit")
+
+        # Clear filter with Esc
+        self.assertIsNone(state.handle_key(27))
+        self.assertEqual(state.filter_text, "")
+        self.assertEqual(len(state.filtered_repos()), 2)
+
+    def test_ah_non_tty_prints_help_without_crashing(self) -> None:
+        # Running ah_cli with no args when stdout/stdin are not a TTY prints help and exits 0
+        proc = subprocess.run(
+            ["python3", "-m", "achilleshub.ah_cli"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("usage: ah", proc.stdout)
+        self.assertIn("repo", proc.stdout)
+        self.assertIn("issue", proc.stdout)
 
 
 if __name__ == "__main__":

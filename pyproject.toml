@@ -16,6 +16,8 @@ dependencies = []
 
 [project.scripts]
 achilleshub = "achilleshub.cli:main"
+ah = "achilleshub.ah_cli:main"
+achhub = "achilleshub.ah_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["achilleshub*"]
