@@ -10,6 +10,7 @@ from . import __version__
 from .auth import generate_pat, hash_password
 from .db import Database
 from .git_ops import import_from_url, validate_slug
+from .github_sync import sync_all_repos, sync_github_org
 from .server import serve
 
 
@@ -65,6 +66,34 @@ def cmd_create_token(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sync_org(args: argparse.Namespace) -> int:
+    db = _db_for(args.data)
+    org_name = args.org.strip()
+    if not db.get_org(org_name):
+        db.create_org(org_name, github_org=org_name, sync_mode=args.mode)
+    print(f"Syncing GitHub organization '{org_name}' (mode={args.mode})…")
+    res = sync_github_org(db, args.data, org_name, sync_mode=args.mode)
+    if res.get("ok"):
+        print(
+            f"Synced {res.get('total', 0)} repos for {res.get('org')} "
+            f"(created={res.get('created', 0)}, updated={res.get('updated', 0)})."
+        )
+        return 0
+    print(f"Error: {res.get('error') or '; '.join(res.get('errors') or ['sync failed'])}", file=sys.stderr)
+    return 1
+
+
+def cmd_sync_all(args: argparse.Namespace) -> int:
+    db = _db_for(args.data)
+    res = sync_all_repos(db, args.data)
+    print(f"Synced {res.get('count', 0)} linked repository(s).")
+    if not res.get("ok"):
+        for err in res.get("errors") or []:
+            print(f"  Error: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="achilleshub", description="AchillesHub self-hostable Git forge")
     p.add_argument("--version", action="version", version=f"achilleshub {__version__}")
@@ -102,6 +131,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_tok.add_argument("--label", default="cli", help="Token label")
     p_tok.add_argument("--data", default="./data", help="Data directory (default: ./data)")
     p_tok.set_defaults(func=cmd_create_token)
+
+    p_sorg = sub.add_parser("sync-org", help="Sync all repositories for a GitHub organization")
+    p_sorg.add_argument("org", help="Organization name (e.g. AchillesOrg or kilnorg)")
+    p_sorg.add_argument("--mode", choices=("bidirectional", "pull"), default="bidirectional", help="Sync mode")
+    p_sorg.add_argument("--data", default="./data", help="Data directory (default: ./data)")
+    p_sorg.set_defaults(func=cmd_sync_org)
+
+    p_sall = sub.add_parser("sync-all", help="Sync all GitHub-linked repositories")
+    p_sall.add_argument("--data", default="./data", help="Data directory (default: ./data)")
+    p_sall.set_defaults(func=cmd_sync_all)
 
     return p
 

@@ -83,33 +83,254 @@ ICON_SETTINGS = (
     '<circle cx="6.5" cy="11.5" r="1.25" fill="var(--bg)"/>'
     "</svg>"
 )
+ICON_TAG = (
+    '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M2.5 2.5h5.2l5.8 5.8-5.2 5.2-5.8-5.8V2.5Z"/>'
+    '<circle cx="5.5" cy="5.5" r="1" fill="currentColor" stroke="none"/>'
+    "</svg>"
+)
+ICON_DOWNLOAD = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M8 2.5v7.5M5 7.5L8 10.5l3-3M2.5 13h11"/>'
+    "</svg>"
+)
+ICON_SYNC = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M13 8a5 5 0 0 1-8.5 3.5L3 10M3 8a5 5 0 0 1 8.5-3.5L13 6"/>'
+    '<path d="M3 13v-3h3M13 3v3h-3"/>'
+    "</svg>"
+)
+ICON_EDIT = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M11.2 2.8l2 2L5.5 12.5H3.5v-2l7.7-7.7Z"/>'
+    "</svg>"
+)
+ICON_PLUS = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M8 3v10M3 8h10"/>'
+    "</svg>"
+)
+ICON_ORG = (
+    '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<rect x="2.25" y="2.5" width="7" height="11" rx="1"/>'
+    '<path d="M9.25 6.5h4.5v7h-4.5M4.75 5.25h2M4.75 7.75h2M4.75 10.25h2M11.25 9h1"/>'
+    "</svg>"
+)
+ICON_SEARCH = (
+    '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L13.75 13.75"/>'
+    "</svg>"
+)
+ICON_STAR = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M8 2.25l1.75 3.55 3.9.57-2.82 2.75.67 3.88L8 11.15 4.5 13l.67-3.88L2.35 6.37l3.9-.57L8 2.25Z"/>'
+    "</svg>"
+)
+ICON_STAR_FILLED = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" stroke="currentColor" '
+    'stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M8 2.25l1.75 3.55 3.9.57-2.82 2.75.67 3.88L8 11.15 4.5 13l.67-3.88L2.35 6.37l3.9-.57L8 2.25Z"/>'
+    "</svg>"
+)
+ICON_FORK = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="11.5" cy="3.5" r="1.5"/><circle cx="8" cy="12.5" r="1.5"/>'
+    '<path d="M4.5 5v1.5A2 2 0 0 0 6.5 8.5h3a2 2 0 0 0 2-2V5M8 8.5V11"/>'
+    "</svg>"
+)
+ICON_AWARD = (
+    '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="8" cy="6.25" r="3.75"/><path d="M6 9.5L4.75 14 8 12.4 11.25 14 10 9.5"/>'
+    "</svg>"
+)
+ICON_HOME = (
+    '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M2.5 7.25L8 2.5l5.5 4.75V13.5h-3.75V9.75h-3.5v3.75H2.5V7.25Z"/>'
+    "</svg>"
+)
+ICON_MENU = (
+    '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>'
+    "</svg>"
+)
+ICON_IMPORT = (
+    '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M8 2.5v7.5M5 7l3 3 3-3M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5"/>'
+    "</svg>"
+)
+
+DEFAULT_PREFS: dict[str, Any] = {
+    "theme": "dark",
+    "code_font_size": 13,
+    "tab_width": 4,
+    "wrap_lines": False,
+    "show_line_numbers": True,
+    "compact_mode": False,
+    "highlight_achilles": False,
+    "readme_mode": "rendered",
+}
+
+
+def normalize_prefs(raw: dict[str, Any] | None = None) -> dict[str, Any]:
+    prefs = dict(DEFAULT_PREFS)
+    if not raw:
+        return prefs
+    theme = str(raw.get("theme", "dark")).lower()
+    if theme in ("dark", "light", "system"):
+        prefs["theme"] = theme
+    try:
+        fs = int(raw.get("code_font_size", 13))
+        if fs in (12, 13, 14, 15):
+            prefs["code_font_size"] = fs
+    except (TypeError, ValueError):
+        pass
+    try:
+        tw = int(raw.get("tab_width", 4))
+        if tw in (2, 4, 8):
+            prefs["tab_width"] = tw
+    except (TypeError, ValueError):
+        pass
+    prefs["wrap_lines"] = bool(raw.get("wrap_lines", False))
+    prefs["show_line_numbers"] = bool(raw.get("show_line_numbers", True))
+    prefs["compact_mode"] = bool(raw.get("compact_mode", False))
+    prefs["highlight_achilles"] = bool(raw.get("highlight_achilles", False))
+    rm = str(raw.get("readme_mode", "rendered")).lower()
+    if rm in ("rendered", "raw"):
+        prefs["readme_mode"] = rm
+    return prefs
 
 CSS = """
 :root {
   --bg: #09090b;
   --surface: #111113;
   --elevated: #18181b;
+  --hover-bg: #222226;
   --border: #27272a;
   --border-strong: #3f3f46;
   --text: #fafafa;
+  --text-strong: #ffffff;
+  --text-code: #e4e4e7;
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
   --btn-primary-bg: #fafafa;
   --btn-primary-text: #09090b;
   --btn-primary-hover: #e4e4e7;
   --danger: #ef4444;
+  --danger-text: #fca5a5;
   --danger-soft: rgba(239, 68, 68, 0.12);
   --green: #22c55e;
+  --green-text: #86efac;
   --green-soft: rgba(34, 197, 94, 0.12);
   --amber: #eab308;
+  --amber-text: #fde047;
   --amber-soft: rgba(234, 179, 8, 0.12);
   --purple: #a855f7;
+  --purple-text: #d8b4fe;
   --purple-soft: rgba(168, 85, 247, 0.12);
+  --tok-kw: #f472b6;
+  --tok-str: #86efac;
+  --tok-num: #93c5fd;
+  --tok-com: #71717a;
+  --tok-fn: #c4b5fd;
+  --tok-type: #fdba74;
+  --diff-add-text: #bbf7d0;
+  --diff-del-text: #fecaca;
+  --code-font-size: 13px;
+  --tab-size: 4;
   --radius: 6px;
   --radius-sm: 4px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --elevated: #f4f4f5;
+  --hover-bg: #e4e4e7;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text: #09090b;
+  --text-strong: #000000;
+  --text-code: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --btn-primary-bg: #18181b;
+  --btn-primary-text: #fafafa;
+  --btn-primary-hover: #27272a;
+  --danger: #dc2626;
+  --danger-text: #b91c1c;
+  --danger-soft: rgba(220, 38, 38, 0.08);
+  --green: #16a34a;
+  --green-text: #15803d;
+  --green-soft: rgba(22, 163, 74, 0.1);
+  --amber: #ca8a04;
+  --amber-text: #a16207;
+  --amber-soft: rgba(202, 138, 4, 0.1);
+  --purple: #9333ea;
+  --purple-text: #7e22ce;
+  --purple-soft: rgba(147, 51, 234, 0.1);
+  --tok-kw: #be185d;
+  --tok-str: #15803d;
+  --tok-num: #1d4ed8;
+  --tok-com: #71717a;
+  --tok-fn: #6d28d9;
+  --tok-type: #c2410c;
+  --diff-add-text: #14532d;
+  --diff-del-text: #7f1d1d;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    --bg: #ffffff;
+    --surface: #fafafa;
+    --elevated: #f4f4f5;
+    --hover-bg: #e4e4e7;
+    --border: #e4e4e7;
+    --border-strong: #d4d4d8;
+    --text: #09090b;
+    --text-strong: #000000;
+    --text-code: #18181b;
+    --text-secondary: #52525b;
+    --text-muted: #71717a;
+    --btn-primary-bg: #18181b;
+    --btn-primary-text: #fafafa;
+    --btn-primary-hover: #27272a;
+    --danger: #dc2626;
+    --danger-text: #b91c1c;
+    --danger-soft: rgba(220, 38, 38, 0.08);
+    --green: #16a34a;
+    --green-text: #15803d;
+    --green-soft: rgba(22, 163, 74, 0.1);
+    --amber: #ca8a04;
+    --amber-text: #a16207;
+    --amber-soft: rgba(202, 138, 4, 0.1);
+    --purple: #9333ea;
+    --purple-text: #7e22ce;
+    --purple-soft: rgba(147, 51, 234, 0.1);
+    --tok-kw: #be185d;
+    --tok-str: #15803d;
+    --tok-num: #1d4ed8;
+    --tok-com: #71717a;
+    --tok-fn: #6d28d9;
+    --tok-type: #c2410c;
+    --diff-add-text: #14532d;
+    --diff-del-text: #7f1d1d;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -996,7 +1217,8 @@ code {
 
 .footer {
   max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
+  margin: auto auto 0;
   padding: 16px 20px 28px;
   border-top: 1px solid var(--border);
   display: flex;
@@ -1007,6 +1229,361 @@ code {
   font-size: 12px;
   color: var(--text-muted);
 }
+
+/* Theme-aware overrides */
+html { scrollbar-color: var(--border) var(--bg); }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
+::selection { background: var(--border-strong); color: var(--text); }
+a:hover { color: var(--text-strong); }
+.btn:hover { background: var(--hover-bg); color: var(--text-strong); }
+.pill-open, .pill-permit { color: var(--green-text); }
+.pill-closed, .pill-forbid { color: var(--danger-text); }
+.pill-merged { color: var(--purple-text); }
+.pill-require { color: var(--amber-text); }
+.markdown-body { color: var(--text-code); }
+.diff-add { background: var(--green-soft); color: var(--diff-add-text); }
+.diff-del { background: var(--danger-soft); color: var(--diff-del-text); }
+.alert-error { color: var(--danger-text); }
+.alert-ok { color: var(--green-text); }
+.code-table { font-size: var(--code-font-size); tab-size: var(--tab-size); -moz-tab-size: var(--tab-size); }
+.code-table tr:hover { background: rgba(128, 128, 128, 0.06); }
+.line-code { color: var(--text-code); }
+.tok-kw { color: var(--tok-kw); }
+.tok-str { color: var(--tok-str); }
+.tok-num { color: var(--tok-num); }
+.tok-com { color: var(--tok-com); }
+.tok-fn { color: var(--tok-fn); }
+.tok-type { color: var(--tok-type); }
+body.wrap-lines .line-code { white-space: pre-wrap; word-break: break-word; }
+body.hide-line-numbers .line-num { display: none; }
+body.compact-mode .repo-row, body.compact-mode .list-row { padding: 7px 12px; }
+body.compact-mode .tree-row td { padding: 4px 12px; }
+body.compact-mode .container { padding: 14px 16px 40px; }
+
+/* Persistent Left Sidebar App Shell */
+.topbar-inner { max-width: none; padding: 0 18px; }
+.app-shell { display: flex; min-height: calc(100vh - 52px); }
+.app-sidebar {
+  width: 224px;
+  flex-shrink: 0;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 10px;
+  position: sticky;
+  top: 52px;
+  height: calc(100vh - 52px);
+  overflow-y: auto;
+}
+.sidebar-nav-group { display: flex; flex-direction: column; gap: 2px; }
+.sidebar-divider { height: 1px; background: var(--border); margin: 10px 6px; }
+.sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--text-secondary);
+  transition: background 150ms var(--ease), color 150ms var(--ease);
+}
+.sidebar-item:hover { background: var(--elevated); color: var(--text); text-decoration: none; }
+.sidebar-item.active { background: var(--elevated); color: var(--text); font-weight: 550; }
+.app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sidebar-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.sidebar-backdrop { display: none; }
+@media (max-width: 900px) {
+  .sidebar-toggle { display: inline-flex; }
+  .app-sidebar {
+    position: fixed;
+    top: 52px;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform 200ms var(--ease);
+    width: 244px;
+  }
+  body.sidebar-open .app-sidebar { transform: translateX(0); }
+  body.sidebar-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 52px 0 0 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 50;
+  }
+}
+
+.user-avatar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.user-avatar-chip:hover { background: var(--elevated); text-decoration: none; }
+.user-avatar-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Org description 2-line clamp */
+.org-desc-clamp {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.45;
+}
+
+/* Settings sub-tabs */
+.settings-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.settings-tab {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.settings-tab:hover { color: var(--text); text-decoration: none; }
+.settings-tab.active { color: var(--text); border-bottom-color: var(--text); }
+.setting-row + .setting-row { border-top: 1px solid var(--border); }
+.setting-control { flex-shrink: 0; min-width: 140px; display: flex; justify-content: flex-end; align-items: center; }
+.setting-control select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+}
+
+/* Stars & Forks */
+.stat-chip { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.repo-header-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.repo-header-top .repo-breadcrumb { margin-bottom: 0; }
+.repo-header-actions { display: flex; align-items: center; gap: 6px; }
+.btn-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--elevated);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 150ms var(--ease), border-color 150ms var(--ease);
+}
+.btn-stat:hover { background: var(--hover-bg); border-color: var(--border-strong); text-decoration: none; }
+.btn-stat.starred { border-color: var(--border-strong); background: var(--bg); }
+.btn-stat .stat-count { padding-left: 5px; margin-left: 2px; border-left: 1px solid var(--border); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* Home Hub */
+.quick-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 16px;
+}
+.rotm-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--text);
+  border-radius: var(--radius);
+  margin-bottom: 16px;
+  font-size: 12.5px;
+}
+.top-repos-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+@media (max-width: 820px) { .top-repos-grid { grid-template-columns: 1fr; } }
+.top-repo-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color 150ms var(--ease), background 150ms var(--ease);
+}
+.top-repo-card:hover { border-color: var(--border-strong); background: var(--elevated); }
+.section-label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin: 0 0 8px; }
+
+/* Download & Plus Popovers (<details>) */
+.download-menu { position: relative; display: inline-block; }
+.download-menu summary { list-style: none; }
+.download-menu summary::-webkit-details-marker { display: none; }
+.download-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 176px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 4px;
+  z-index: 45;
+}
+.download-popover a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.download-popover a:hover { background: var(--elevated); text-decoration: none; }
+
+/* Vote Bar */
+.vote-bar-track { height: 5px; background: var(--elevated); border-radius: 999px; overflow: hidden; width: 110px; }
+.vote-bar-fill { height: 100%; background: var(--text); border-radius: 999px; }
+
+/* Live Interactive .md Builder & File Editor */
+.editor-shell { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.editor-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--elevated);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.editor-md-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.md-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: var(--font-mono);
+}
+.md-tool-btn:hover { background: var(--elevated); border-color: var(--border); color: var(--text); }
+.pane-switcher { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.pane-btn {
+  padding: 3px 10px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+.pane-btn:last-child { border-right: none; }
+.pane-btn.active { background: var(--text); color: var(--bg); }
+.editor-body { display: grid; grid-template-columns: 1fr 1fr; min-height: 440px; }
+.editor-body.mode-write { grid-template-columns: 1fr; }
+.editor-body.mode-write .editor-preview-pane { display: none; }
+.editor-body.mode-preview { grid-template-columns: 1fr; }
+.editor-body.mode-preview .editor-write-pane { display: none; }
+@media (max-width: 820px) { .editor-body { grid-template-columns: 1fr; } }
+.editor-write-pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+.editor-body.mode-write .editor-write-pane { border-right: none; }
+.editor-textarea {
+  width: 100%;
+  min-height: 440px;
+  flex: 1;
+  background: var(--bg);
+  color: var(--text-code);
+  border: none;
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: var(--code-font-size);
+  line-height: 1.55;
+  tab-size: var(--tab-size);
+  resize: vertical;
+  outline: none;
+  white-space: pre;
+  overflow-x: auto;
+}
+body.wrap-lines .editor-textarea { white-space: pre-wrap; word-break: break-word; }
+.editor-preview-pane { background: var(--surface); overflow-y: auto; max-height: 620px; }
+
+/* Code Search Matches */
+.search-match {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 14px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.search-match:hover { background: var(--elevated); }
+.search-match-ln { color: var(--text-muted); min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.search-match-code { color: var(--text-code); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 """
 
 JS = """
@@ -1043,6 +1620,14 @@ function toggleExplain(btn) {
   btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
   btn.textContent = isOpen ? 'Hide Explain' : 'Explain';
 }
+
+function toggleSidebar() {
+  document.body.classList.toggle('sidebar-open');
+}
+
+function closeSidebar() {
+  document.body.classList.remove('sidebar-open');
+}
 """
 
 
@@ -1070,59 +1655,119 @@ def render_page(
     user: dict[str, Any] | None = None,
     sub_header: str = "",
     query: str = "",
+    prefs: dict[str, Any] | None = None,
+    active_nav: str = "",
 ) -> str:
+    p = normalize_prefs(prefs)
+    theme = p["theme"]
+    body_classes: list[str] = []
+    if p["wrap_lines"]:
+        body_classes.append("wrap-lines")
+    if not p["show_line_numbers"]:
+        body_classes.append("hide-line-numbers")
+    if p["compact_mode"]:
+        body_classes.append("compact-mode")
+    body_cls_attr = f' class="{" ".join(body_classes)}"' if body_classes else ""
+    html_style = f'--code-font-size:{p["code_font_size"]}px;--tab-size:{p["tab_width"]};'
+
+    plus_menu = f"""
+    <details class="download-menu">
+      <summary class="btn btn-sm" aria-label="Create or import" title="Create or import">{ICON_PLUS}</summary>
+      <div class="download-popover">
+        <a href="/new"><span>New repository</span></a>
+        <a href="/import"><span>Import repository</span></a>
+        <a href="/orgs/new"><span>New organization</span></a>
+      </div>
+    </details>
+    """
+
     if user:
+        initial = esc((user["username"][:1] or "U").upper())
         user_nav = f"""
-        <a class="nav-link" href="/new">New</a>
-        <a class="nav-link" href="/import">Import</a>
-        <a class="nav-link" href="/settings">Settings</a>
-        <a class="nav-link" href="/{esc(user['username'])}">{esc(user['username'])}</a>
+        {plus_menu}
+        <a class="user-avatar-chip" href="/{quote(user['username'])}">
+          <span class="user-avatar-dot">{initial}</span>
+          <span>{esc(user['username'])}</span>
+        </a>
         <form method="post" action="/logout" style="margin:0;display:inline;">
           <button class="btn btn-sm btn-ghost" type="submit">Sign out</button>
         </form>
         """
     else:
-        user_nav = """
-        <a class="nav-link" href="/import">Import</a>
-        <a class="nav-link" href="/settings">Settings</a>
-        <a class="nav-link" href="/login">Sign in</a>
-        <a class="btn btn-sm btn-primary" href="/register" style="margin-left:4px;">Sign up</a>
+        user_nav = f"""
+        {plus_menu}
+        <a class="btn btn-sm btn-primary" href="/login">Sign in</a>
         """
 
+    def _nav_cls(key: str) -> str:
+        return "sidebar-item active" if active_nav == key else "sidebar-item"
+
+    sidebar_html = f"""
+    <div class="sidebar-backdrop" onclick="closeSidebar()"></div>
+    <aside class="app-sidebar" aria-label="Primary navigation">
+      <div>
+        <nav class="sidebar-nav-group">
+          <a class="{_nav_cls('home')}" href="/">{ICON_HOME}<span>Home</span></a>
+          <a class="{_nav_cls('orgs')}" href="/orgs">{ICON_ORG}<span>Organizations</span></a>
+          <a class="{_nav_cls('monthly')}" href="/monthly">{ICON_AWARD}<span>Repo of the Month</span></a>
+          <a class="{_nav_cls('search')}" href="/search">{ICON_SEARCH}<span>Code Search</span></a>
+        </nav>
+        <div class="sidebar-divider"></div>
+        <nav class="sidebar-nav-group">
+          <a class="{_nav_cls('new')}" href="/new">{ICON_PLUS}<span>New Repository</span></a>
+          <a class="{_nav_cls('import')}" href="/import">{ICON_IMPORT}<span>Import</span></a>
+          <a class="{_nav_cls('orgs_new')}" href="/orgs/new">{ICON_ORG}<span>New Organization</span></a>
+        </nav>
+      </div>
+      <div>
+        <div class="sidebar-divider"></div>
+        <nav class="sidebar-nav-group">
+          <a class="{_nav_cls('settings')}" href="/settings">{ICON_SETTINGS}<span>Settings</span></a>
+          <a class="{_nav_cls('github')}" href="/settings/github">{ICON_SYNC}<span>GitHub Sync</span></a>
+        </nav>
+      </div>
+    </aside>
+    """
+
     return f"""<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{esc(theme)}" style="{html_style}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{esc(title)} · AchillesHub</title>
   <style>{CSS}</style>
 </head>
-<body>
+<body{body_cls_attr}>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-left">
+        <button type="button" class="sidebar-toggle" onclick="toggleSidebar()" aria-label="Toggle navigation">{ICON_MENU}</button>
         <a class="brand" href="/">
           <span class="brand-icon">{ICON_BRAND}</span>
           <span>AchillesHub</span>
         </a>
-        <form class="nav-search" method="get" action="/">
-          <input type="text" name="q" value="{esc(query)}" placeholder="Search repositories..." aria-label="Search repositories">
+        <form class="nav-search" method="get" action="/search">
+          <input type="text" name="q" value="{esc(query)}" placeholder="Search repos &amp; code..." aria-label="Search repositories and code">
         </form>
       </div>
-      <nav class="nav-links">
-        <a class="nav-link" href="/AchillesOrg">AchillesOrg</a>
+      <div class="nav-links" style="gap:8px;">
         {user_nav}
-      </nav>
+      </div>
     </div>
   </header>
-  {sub_header}
-  <main class="container">
-    {body_html}
-  </main>
-  <footer class="footer">
-    <span>AchillesHub</span>
-    <span>Git Smart HTTP · <a href="/settings" style="color:var(--text-secondary);">Settings</a></span>
-  </footer>
+  <div class="app-shell">
+    {sidebar_html}
+    <div class="app-main">
+      {sub_header}
+      <main class="container" style="width:100%;">
+        {body_html}
+      </main>
+      <footer class="footer">
+        <span>AchillesHub</span>
+        <span>Git Smart HTTP · <a href="/orgs" style="color:var(--text-secondary);">Organizations</a> · <a href="/monthly" style="color:var(--text-secondary);">Repo of the Month</a> · <a href="/settings" style="color:var(--text-secondary);">Settings</a></span>
+      </footer>
+    </div>
+  </div>
   <script>{JS}</script>
 </body>
 </html>"""
@@ -1180,6 +1825,9 @@ def render_repo_header(
     ref: str,
     issue_count: int = 0,
     pr_count: int = 0,
+    tag_count: int = 0,
+    star_count: int = 0,
+    is_starred: bool = False,
 ) -> str:
     owner = repo["owner"]
     name = repo["name"]
@@ -1187,21 +1835,53 @@ def render_repo_header(
         vis = f'<span class="pill">{ICON_LOCK} Private</span>'
     else:
         vis = '<span class="pill">Public</span>'
+    sync_pill = ""
+    if repo.get("github_url") and repo.get("sync_mode") in ("pull", "bidirectional"):
+        mode_lbl = "Bidirectional" if repo["sync_mode"] == "bidirectional" else "Mirror"
+        sync_pill = f'<span class="pill">{ICON_SYNC} {mode_lbl}</span>'
     base = f"/{quote(owner)}/{quote(name)}"
+    forked_from = (repo.get("forked_from") or "").strip()
+    fork_sub = ""
+    if forked_from and "/" in forked_from:
+        f_owner, f_name = forked_from.split("/", 1)
+        fork_sub = (
+            f'<div style="font-size:11.5px;color:var(--text-muted);margin:-6px 0 8px;">'
+            f'Forked from <a href="/{quote(f_owner)}/{quote(f_name)}" style="color:var(--text-secondary);">{esc(forked_from)}</a>'
+            f"</div>"
+        )
+    fork_count = int(repo.get("fork_count") or 0)
+    star_icon = ICON_STAR_FILLED if is_starred else ICON_STAR
+    star_label = "Starred" if is_starred else "Star"
+    star_cls = "btn-stat starred" if is_starred else "btn-stat"
+
     return f"""
     <div class="repo-header">
       <div class="repo-header-inner">
-        <div class="repo-breadcrumb">
-          <a href="/{quote(owner)}">{esc(owner)}</a>
-          <span class="sep">/</span>
-          <a class="repo-name" href="{base}">{esc(name)}</a>
-          {vis}
+        <div class="repo-header-top">
+          <div class="repo-breadcrumb">
+            <a href="/{quote(owner)}">{esc(owner)}</a>
+            <span class="sep">/</span>
+            <a class="repo-name" href="{base}">{esc(name)}</a>
+            {vis}
+            {sync_pill}
+          </div>
+          <div class="repo-header-actions">
+            <form method="post" action="{base}/star" style="margin:0;display:inline;">
+              <button class="{star_cls}" type="submit">{star_icon}<span>{star_label}</span><span class="stat-count">{star_count}</span></button>
+            </form>
+            <form method="post" action="{base}/fork" style="margin:0;display:inline;">
+              <button class="btn-stat" type="submit">{ICON_FORK}<span>Fork</span><span class="stat-count">{fork_count}</span></button>
+            </form>
+          </div>
         </div>
+        {fork_sub}
         <div class="repo-tabs">
           <a class="repo-tab {'active' if active_tab == 'code' else ''}" href="{base}">{ICON_CODE}<span>Code</span></a>
           <a class="repo-tab {'active' if active_tab == 'commits' else ''}" href="{base}/commits/{quote(ref, safe='')}">{ICON_COMMIT}<span>Commits</span></a>
+          <a class="repo-tab {'active' if active_tab == 'releases' else ''}" href="{base}/releases">{ICON_TAG}<span>Releases</span><span class="tab-count">{tag_count}</span></a>
           <a class="repo-tab {'active' if active_tab == 'issues' else ''}" href="{base}/issues">{ICON_ISSUE}<span>Issues</span><span class="tab-count">{issue_count}</span></a>
           <a class="repo-tab {'active' if active_tab == 'pulls' else ''}" href="{base}/pulls">{ICON_PR}<span>Pull Requests</span><span class="tab-count">{pr_count}</span></a>
+          <a class="repo-tab {'active' if active_tab == 'settings' else ''}" href="{base}/settings">{ICON_SETTINGS}<span>Settings</span></a>
         </div>
       </div>
     </div>
@@ -1226,6 +1906,8 @@ def _render_repo_row(r: dict[str, Any], show_owner: bool, highlight_achilles: bo
     href = f"/{quote(r['owner'])}/{quote(r['name'])}"
     desc = esc(r["description"]) if r.get("description") else ""
     desc_html = f'<p class="repo-row-desc">{desc}</p>' if desc else ""
+    stars = int(r.get("star_count") or 0)
+    forks = int(r.get("fork_count") or 0)
     return f"""
     <div class="repo-row">
       <div class="repo-row-main">
@@ -1237,6 +1919,8 @@ def _render_repo_row(r: dict[str, Any], show_owner: bool, highlight_achilles: bo
       </div>
       <div class="repo-row-meta">
         {lang_html}
+        <span class="stat-chip" title="Stars">{ICON_STAR}{stars}</span>
+        <span class="stat-chip" title="Forks">{ICON_FORK}{forks}</span>
         <span style="display:inline-flex;align-items:center;gap:4px;color:var(--text-muted);font-family:var(--font-mono);font-size:11.5px;">{ICON_BRANCH}{esc(r['default_branch'])}</span>
       </div>
     </div>
@@ -1249,7 +1933,104 @@ def render_home(
     user: dict[str, Any] | None,
     query: str = "",
     highlight_achilles: bool = False,
+    prefs: dict[str, Any] | None = None,
+    monthly_leader: dict[str, Any] | None = None,
 ) -> str:
+    ranked = sorted(
+        repos,
+        key=lambda r: (
+            int(r.get("star_count") or 0) * 3 + int(r.get("fork_count") or 0) * 2,
+            str(r.get("last_synced_at") or r.get("created_at") or ""),
+            int(r.get("id") or 0),
+        ),
+        reverse=True,
+    )
+
+    quick_label = (
+        f'<span>Signed in as <strong>{esc(user["username"])}</strong></span>'
+        if user
+        else '<span>Create repositories, organize teams, and host code over Git Smart HTTP.</span>'
+    )
+    quick_actions = f"""
+    <div class="quick-actions-bar">
+      <div style="font-size:13px;color:var(--text-secondary);">{quick_label}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
+        <a class="btn btn-sm" href="/orgs/new">{ICON_ORG} New organization</a>
+        <a class="btn btn-sm" href="/import">Import repository</a>
+      </div>
+    </div>
+    """
+
+    monthly_strip = ""
+    if monthly_leader and not query:
+        ml_href = f"/{quote(monthly_leader['owner'])}/{quote(monthly_leader['name'])}"
+        votes = int(monthly_leader.get("votes") or 0)
+        v_lbl = f"{votes} vote" if votes == 1 else f"{votes} votes"
+        monthly_strip = f"""
+        <div class="rotm-inline">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="pill">{ICON_AWARD} Repo of the Month</span>
+            <a href="{ml_href}" style="font-weight:600;">{esc(monthly_leader['owner'])} / {esc(monthly_leader['name'])}</a>
+            <span class="num" style="color:var(--text-muted);">({v_lbl})</span>
+          </div>
+          <a href="/monthly" style="color:var(--text-secondary);font-size:12px;">Vote &amp; leaderboard &rarr;</a>
+        </div>
+        """
+
+    your_repos_html = ""
+    if user and not query:
+        mine = [r for r in repos if r["owner"].lower() == user["username"].lower()]
+        if mine:
+            my_rows = "".join(_render_repo_row(r, show_owner=False, highlight_achilles=highlight_achilles) for r in mine[:6])
+            your_repos_html = f"""
+            <div style="margin-bottom:18px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                <h2 class="section-label" style="margin:0;">Your Repositories</h2>
+                <a href="/{quote(user['username'])}" style="font-size:12px;color:var(--text-secondary);">View all ({len(mine)})</a>
+              </div>
+              <div class="repo-list">{my_rows}</div>
+            </div>
+            """
+
+    top3_html = ""
+    if ranked and not query:
+        cards = []
+        for r in ranked[:3]:
+            href = f"/{quote(r['owner'])}/{quote(r['name'])}"
+            r_langs = r.get("languages") or []
+            lang_chip = ""
+            if r_langs:
+                p0 = r_langs[0]
+                lang_chip = (
+                    f'<span class="lang-item" style="font-size:11.5px;">'
+                    f'<span class="lang-dot" style="background:{esc(p0["color"])};"></span>'
+                    f'<span>{esc(p0["name"])}</span></span>'
+                )
+            cards.append(
+                f"""
+                <div class="top-repo-card">
+                  <div>
+                    <a href="{href}" style="font-weight:600;font-size:13.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{esc(r['owner'])} / {esc(r['name'])}</a>
+                    <div class="org-desc-clamp" style="margin-top:4px;">{esc(r.get('description') or 'No description provided.')}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
+                    {lang_chip or '<span></span>'}
+                    <div style="display:flex;align-items:center;gap:10px;">
+                      <span class="stat-chip">{ICON_STAR}{int(r.get('star_count') or 0)}</span>
+                      <span class="stat-chip">{ICON_FORK}{int(r.get('fork_count') or 0)}</span>
+                    </div>
+                  </div>
+                </div>
+                """
+            )
+        top3_html = f"""
+        <div style="margin-bottom:18px;">
+          <h2 class="section-label">Top Repositories</h2>
+          <div class="top-repos-grid">{"".join(cards)}</div>
+        </div>
+        """
+
     if repos:
         rows = "".join(_render_repo_row(r, show_owner=True, highlight_achilles=highlight_achilles) for r in repos)
         repos_html = f'<div class="repo-list">{rows}</div>'
@@ -1266,9 +2047,12 @@ def render_home(
         """
 
     org_rows = "".join(
-        f'<div style="padding:7px 0;border-bottom:1px solid var(--border);">'
+        f'<div style="padding:8px 0;border-bottom:1px solid var(--border);">'
+        f'<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'
         f'<a href="/{quote(o["name"])}" style="font-weight:550;font-size:13px;">{esc(o["name"])}</a>'
-        f'<div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">{esc(o["description"][:90])}</div>'
+        f'<span class="count-badge">{int(o.get("repo_count", 0))}</span>'
+        f"</div>"
+        f'<div class="org-desc-clamp">{esc(o["description"])}</div>'
         f"</div>"
         for o in orgs
     )
@@ -1287,31 +2071,34 @@ def render_home(
         """
 
     body = f"""
-    <div class="page-toolbar">
-      <div class="page-title-row">
-        <h1>Explore</h1>
-        <span class="count-badge">{len(repos)}</span>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <a class="btn btn-sm" href="/import">Import</a>
-        <a class="btn btn-sm btn-primary" href="/new">New</a>
-      </div>
-    </div>
-
+    {quick_actions}
+    {monthly_strip}
+    {top3_html}
     <div class="grid-main">
       <div>
+        {your_repos_html}
+        <div class="page-toolbar" style="margin-bottom:10px;">
+          <div class="page-title-row">
+            <h1>{"Search Results" if query else "All Repositories"}</h1>
+            <span class="count-badge">{len(repos)}</span>
+          </div>
+        </div>
         {repos_html}
       </div>
       <aside>
         <div class="sidebar-section">
-          <h3 class="sidebar-title">Organizations</h3>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <h3 class="sidebar-title" style="margin:0;">Organizations</h3>
+            <a href="/orgs/new" style="font-size:11.5px;color:var(--text-secondary);">+ New org</a>
+          </div>
           {org_rows or '<p style="color:var(--text-muted);font-size:12.5px;margin:0;">None</p>'}
+          <div style="margin-top:8px;"><a href="/orgs" style="font-size:12px;color:var(--text-secondary);">Browse all organizations &rarr;</a></div>
         </div>
         {ach_sidebar}
       </aside>
     </div>
     """
-    return render_page("Explore", body, user=user, query=query)
+    return render_page("Explore", body, user=user, query=query, prefs=prefs, active_nav="home")
 
 
 def render_owner_profile(
@@ -1321,6 +2108,9 @@ def render_owner_profile(
     repos: list[dict[str, Any]],
     user: dict[str, Any] | None,
     highlight_achilles: bool = False,
+    org_data: dict[str, Any] | None = None,
+    flash: str = "",
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     badge = '<span class="pill">Organization</span>' if is_org else '<span class="pill">User</span>'
     if repos:
@@ -1329,23 +2119,59 @@ def render_owner_profile(
     else:
         list_html = '<div class="card empty-state">No visible repositories under this account yet.</div>'
 
-    desc_html = f'<p style="margin:0 0 16px;color:var(--text-secondary);font-size:13px;">{esc(description)}</p>' if description else ""
+    meta_bits: list[str] = []
+    if org_data:
+        if org_data.get("website"):
+            w = org_data["website"]
+            meta_bits.append(f'<a href="{esc(w)}" target="_blank" rel="noopener" style="color:var(--text-secondary);">{esc(w)}</a>')
+        if org_data.get("github_org"):
+            gh = org_data["github_org"]
+            meta_bits.append(f'<span class="pill">{ICON_SYNC} GitHub: {esc(gh)}</span>')
+        if org_data.get("last_synced_at"):
+            meta_bits.append(f'<span style="font-size:12px;color:var(--text-muted);">Last synced <span class="num">{esc(org_data["last_synced_at"][:16].replace("T", " "))}</span></span>')
+
+    meta_html = (
+        f'<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:-8px 0 14px;font-size:12.5px;">{" ".join(meta_bits)}</div>'
+        if meta_bits
+        else ""
+    )
+
+    org_actions = ""
+    if is_org and org_data:
+        sync_btn = ""
+        if org_data.get("github_org"):
+            sync_btn = f"""
+            <form method="post" action="/{quote(owner_name)}/sync" style="margin:0;display:inline;">
+              <button class="btn btn-sm" type="submit">{ICON_SYNC} Sync from GitHub</button>
+            </form>
+            """
+        org_actions = f"""
+        {sync_btn}
+        <a class="btn btn-sm" href="/{quote(owner_name)}/settings">{ICON_SETTINGS} Org Settings</a>
+        """
+
+    flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
+    desc_html = f'<p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">{esc(description)}</p>' if description else ""
+    display = (org_data.get("display_name") if org_data else "") or owner_name
     body = f"""
+    {flash_html}
     <div class="page-toolbar">
       <div class="page-title-row">
-        <h1>{esc(owner_name)}</h1>
+        <h1>{esc(display)}</h1>
         {badge}
         <span class="count-badge">{len(repos)}</span>
       </div>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        {org_actions}
         <a class="btn btn-sm" href="/import">Import</a>
         <a class="btn btn-sm btn-primary" href="/new">New</a>
       </div>
     </div>
     {desc_html}
+    {meta_html}
     {list_html}
     """
-    return render_page(owner_name, body, user=user)
+    return render_page(owner_name, body, user=user, prefs=prefs, active_nav="orgs" if is_org else "")
 
 
 def render_repo_tree(
@@ -1365,11 +2191,24 @@ def render_repo_tree(
     pr_count: int,
     user: dict[str, Any] | None,
     highlight_achilles: bool = False,
+    star_count: int = 0,
+    is_starred: bool = False,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
+    p = normalize_prefs(prefs)
     owner = repo["owner"]
     name = repo["name"]
     base = f"/{quote(owner)}/{quote(name)}"
-    sub_header = render_repo_header(repo, "code", ref, issue_count=issue_count, pr_count=pr_count)
+    sub_header = render_repo_header(
+        repo,
+        "code",
+        ref,
+        issue_count=issue_count,
+        pr_count=pr_count,
+        tag_count=len(tags),
+        star_count=star_count,
+        is_starred=is_starred,
+    )
 
     branch_opts = "".join(
         f'<option value="{base}/tree/{quote(b, safe="")}" {"selected" if b == ref else ""}>{esc(b)}</option>'
@@ -1379,7 +2218,10 @@ def render_repo_tree(
     if is_empty:
         main_col = f"""
         <div class="card" style="padding:20px 22px;">
-          <h2 style="margin:0 0 6px;font-size:15px;">Quick setup — empty repository</h2>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+            <h2 style="margin:0;font-size:15px;">Quick setup — empty repository</h2>
+            <a class="btn btn-sm btn-primary" href="{base}/new-file/{quote(ref, safe='')}?md=1">{ICON_PLUS} Create README.md</a>
+          </div>
           <p style="color:var(--text-secondary);margin:0 0 14px;font-size:13px;">Push an existing Git repository over Smart HTTP:</p>
           <pre style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;overflow-x:auto;font-family:var(--font-mono);font-size:12px;margin:0;">git init -b main
 git add .
@@ -1428,15 +2270,27 @@ git push -u origin main</pre>
         readme_card = ""
         if readme:
             r_name, r_text = readme
-            rendered = render_markdown(r_text) if r_name.lower().endswith((".md", ".markdown")) else f"<pre>{esc(r_text)}</pre>"
+            if p["readme_mode"] == "raw":
+                rendered = f'<pre style="margin:0;white-space:pre-wrap;font-family:var(--font-mono);font-size:var(--code-font-size);">{esc(r_text)}</pre>'
+            else:
+                rendered = render_markdown(r_text) if r_name.lower().endswith((".md", ".markdown")) else f"<pre>{esc(r_text)}</pre>"
+            r_path = f"{subpath.strip('/')}/{r_name}" if subpath.strip("/") else r_name
             readme_card = f"""
             <div class="card" style="margin-top:16px;">
-              <div class="blob-header"><span class="blob-meta">{esc(r_name)}</span></div>
+              <div class="blob-header">
+                <span class="blob-meta">{esc(r_name)}</span>
+                <a class="btn btn-sm" href="{base}/edit/{quote(ref, safe='')}/{quote(r_path, safe='/')}">{ICON_EDIT} Edit</a>
+              </div>
               <div class="markdown-body">{rendered}</div>
             </div>
             """
 
         path_crumb = f'<span style="color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;">/{esc(subpath)}</span>' if subpath else ""
+        b_cnt = len(branches)
+        t_cnt = len(tags)
+        b_lbl = f"{b_cnt} branch" if b_cnt == 1 else f"{b_cnt} branches"
+        t_lbl = f"{t_cnt} tag" if t_cnt == 1 else f"{t_cnt} tags"
+        ref_q = quote(ref, safe="")
 
         main_col = f"""
         <div class="tree-toolbar">
@@ -1444,12 +2298,22 @@ git push -u origin main</pre>
             <select class="branch-select" onchange="if(this.value) window.location=this.value;" aria-label="Branch selector">
               {branch_opts}
             </select>
-            <span class="num" style="font-size:12px;color:var(--text-muted);">{len(branches)} branches · {len(tags)} tags</span>
+            <span class="num" style="font-size:12px;color:var(--text-muted);">{b_lbl} · {t_lbl}</span>
             {path_crumb}
           </div>
-          <div class="clone-box">
-            <input type="text" readonly value="{esc(clone_url)}" aria-label="Git clone URL">
-            <button type="button" onclick="copyCloneUrl(this)">Copy</button>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <a class="btn btn-sm" href="{base}/new-file/{ref_q}?md=1">{ICON_PLUS} .md Builder</a>
+            <details class="download-menu">
+              <summary class="btn btn-sm">{ICON_DOWNLOAD} Download</summary>
+              <div class="download-popover">
+                <a href="{base}/archive/{ref_q}.tar.gz"><span>Source (.tar.gz)</span></a>
+                <a href="{base}/archive/{ref_q}.zip"><span>Source (.zip)</span></a>
+              </div>
+            </details>
+            <div class="clone-box">
+              <input type="text" readonly value="{esc(clone_url)}" aria-label="Git clone URL">
+              <button type="button" onclick="copyCloneUrl(this)">Copy</button>
+            </div>
           </div>
         </div>
         <div class="card">
@@ -1457,6 +2321,22 @@ git push -u origin main</pre>
           <table class="tree-table"><tbody>{"".join(rows)}</tbody></table>
         </div>
         {readme_card}
+        """
+
+    sync_sidebar = ""
+    if repo.get("github_url"):
+        mode_lbl = repo.get("sync_mode") or "off"
+        sync_sidebar = f"""
+        <div class="sidebar-section">
+          <h3 class="sidebar-title">GitHub Sync</h3>
+          <div style="font-size:12px;color:var(--text-secondary);word-break:break-all;margin-bottom:6px;">
+            <a href="{esc(repo['github_url'])}" target="_blank" rel="noopener" style="color:var(--text-secondary);">{esc(repo['github_url'])}</a>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="pill">{esc(mode_lbl)}</span>
+            {f'<span style="font-size:11.5px;color:var(--text-muted);">{esc(repo["last_sync_status"])}</span>' if repo.get("last_sync_status") else ''}
+          </div>
+        </div>
         """
 
     sidebar = f"""
@@ -1470,11 +2350,12 @@ git push -u origin main</pre>
         {render_language_bar(languages, highlight_achilles=highlight_achilles)}
       </div>
       {render_dpl_sidebar(dpl)}
+      {sync_sidebar}
     </aside>
     """
 
     body = f'<div class="grid-main"><div>{main_col}</div>{sidebar}</div>'
-    return render_page(f"{owner}/{name}", body, user=user, sub_header=sub_header)
+    return render_page(f"{owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_blob_view(
@@ -1490,11 +2371,24 @@ def render_blob_view(
     pr_count: int,
     user: dict[str, Any] | None,
     highlight_achilles: bool = False,
+    tag_count: int = 0,
+    star_count: int = 0,
+    is_starred: bool = False,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     owner = repo["owner"]
     name = repo["name"]
     base = f"/{quote(owner)}/{quote(name)}"
-    sub_header = render_repo_header(repo, "code", ref, issue_count=issue_count, pr_count=pr_count)
+    sub_header = render_repo_header(
+        repo,
+        "code",
+        ref,
+        issue_count=issue_count,
+        pr_count=pr_count,
+        tag_count=tag_count,
+        star_count=star_count,
+        is_starred=is_starred,
+    )
 
     parts = filepath.strip("/").split("/")
     crumbs = [f'<a href="{base}/tree/{quote(ref, safe="")}">{esc(name)}</a>']
@@ -1542,6 +2436,8 @@ def render_blob_view(
         """
 
     raw_url = f"{base}/raw/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    edit_url = f"{base}/edit/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    edit_btn = "" if is_binary else f'<a class="btn btn-sm" href="{edit_url}">{ICON_EDIT} Edit</a>'
     if is_binary:
         content_block = f'<div class="empty-state">Binary file ({fmt_size(size_bytes)}). <a href="{raw_url}">Download raw</a></div>'
     else:
@@ -1559,6 +2455,7 @@ def render_blob_view(
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           {explain_btn}
+          {edit_btn}
           <a class="btn btn-sm" href="{raw_url}">Raw</a>
         </div>
       </div>
@@ -1566,7 +2463,7 @@ def render_blob_view(
       {content_block}
     </div>
     """
-    return render_page(f"{filepath} · {owner}/{name}", body, user=user, sub_header=sub_header)
+    return render_page(f"{filepath} · {owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_diff_html(diff_text: str) -> str:
@@ -1864,40 +2761,150 @@ def render_pr_detail(
     return render_page(f"PR #{pr['number']} · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header)
 
 
+def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
+    tokens_tab = (
+        f'<a class="settings-tab {"active" if active_tab == "tokens" else ""}" href="/settings/tokens">Access Tokens</a>'
+        if user
+        else ""
+    )
+    return f"""
+    <div class="settings-tabs">
+      <a class="settings-tab {'active' if active_tab == 'prefs' else ''}" href="/settings">Preferences</a>
+      <a class="settings-tab {'active' if active_tab == 'github' else ''}" href="/settings/github">GitHub Sync</a>
+      {tokens_tab}
+    </div>
+    """
+
+
 def render_settings_page(
     user: dict[str, Any] | None,
     highlight_achilles: bool = False,
     saved: bool = False,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
-    saved_html = '<div class="alert alert-ok">Settings saved.</div>' if saved else ""
-    tokens_link = (
-        '<a class="btn btn-sm" href="/settings/tokens">Access Tokens</a>'
-        if user
-        else ""
-    )
-    checked = "checked" if highlight_achilles else ""
+    p = normalize_prefs(prefs)
+    if highlight_achilles:
+        p["highlight_achilles"] = True
+    saved_html = '<div class="alert alert-ok">Preferences saved.</div>' if saved else ""
+
+    def _sel(cur: Any, val: Any) -> str:
+        return "selected" if str(cur) == str(val) else ""
+
+    def _chk(val: bool) -> str:
+        return "checked" if val else ""
+
     body = f"""
-    <div style="max-width:640px;margin:0 auto;">
+    <div style="max-width:680px;margin:0 auto;">
       <div class="page-toolbar">
         <div class="page-title-row">
           {ICON_SETTINGS}
           <h1>Settings</h1>
         </div>
-        <div>{tokens_link}</div>
       </div>
+      {render_settings_tabs("prefs", user)}
       {saved_html}
       <form method="post" action="/settings">
         <div class="card">
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="theme">Theme</label>
+              <p class="setting-desc">Choose dark, light, or match your operating system appearance.</p>
+            </div>
+            <div class="setting-control">
+              <select id="theme" name="theme">
+                <option value="dark" {_sel(p['theme'], 'dark')}>Dark</option>
+                <option value="light" {_sel(p['theme'], 'light')}>Light</option>
+                <option value="system" {_sel(p['theme'], 'system')}>System</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="code_font_size">Code font size</label>
+              <p class="setting-desc">Monospace font size in file views and the Markdown editor.</p>
+            </div>
+            <div class="setting-control">
+              <select id="code_font_size" name="code_font_size">
+                <option value="12" {_sel(p['code_font_size'], 12)}>12 px</option>
+                <option value="13" {_sel(p['code_font_size'], 13)}>13 px (Default)</option>
+                <option value="14" {_sel(p['code_font_size'], 14)}>14 px</option>
+                <option value="15" {_sel(p['code_font_size'], 15)}>15 px</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="tab_width">Tab width</label>
+              <p class="setting-desc">Visual width of tab characters when viewing or editing code.</p>
+            </div>
+            <div class="setting-control">
+              <select id="tab_width" name="tab_width">
+                <option value="2" {_sel(p['tab_width'], 2)}>2 spaces</option>
+                <option value="4" {_sel(p['tab_width'], 4)}>4 spaces (Default)</option>
+                <option value="8" {_sel(p['tab_width'], 8)}>8 spaces</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="readme_mode">README display</label>
+              <p class="setting-desc">Render Markdown READMEs or display raw plain text.</p>
+            </div>
+            <div class="setting-control">
+              <select id="readme_mode" name="readme_mode">
+                <option value="rendered" {_sel(p['readme_mode'], 'rendered')}>Rendered</option>
+                <option value="raw" {_sel(p['readme_mode'], 'raw')}>Raw</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="wrap_lines">Wrap long code lines</label>
+              <p class="setting-desc">Soft-wrap long lines in code viewer and editor instead of scrolling horizontally.</p>
+            </div>
+            <label class="toggle">
+              <input id="wrap_lines" type="checkbox" name="wrap_lines" value="1" {_chk(p['wrap_lines'])}>
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="show_line_numbers">Show line numbers</label>
+              <p class="setting-desc">Display line number gutter in source code views.</p>
+            </div>
+            <label class="toggle">
+              <input id="show_line_numbers" type="checkbox" name="show_line_numbers" value="1" {_chk(p['show_line_numbers'])}>
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div>
+              <label class="setting-label" for="compact_mode">Compact density</label>
+              <p class="setting-desc">Tighter row padding across repository lists, file trees, and commits.</p>
+            </div>
+            <label class="toggle">
+              <input id="compact_mode" type="checkbox" name="compact_mode" value="1" {_chk(p['compact_mode'])}>
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+
           <div class="setting-row">
             <div>
               <label class="setting-label" for="highlight_achilles">Highlight Achilles languages</label>
               <p class="setting-desc">Show subtle badges on AchillesOrg languages (AUPL, Kestral, SayLang, ACH-Cpp, etc.) across repositories and language bars.</p>
             </div>
             <label class="toggle">
-              <input id="highlight_achilles" type="checkbox" name="highlight_achilles" value="1" {checked}>
+              <input id="highlight_achilles" type="checkbox" name="highlight_achilles" value="1" {_chk(p['highlight_achilles'])}>
               <span class="toggle-track"></span>
             </label>
           </div>
+
           <div style="padding:12px 16px;border-top:1px solid var(--border);background:var(--bg);display:flex;justify-content:flex-end;">
             <button class="btn btn-sm btn-primary" type="submit">Save preferences</button>
           </div>
@@ -1905,10 +2912,10 @@ def render_settings_page(
       </form>
     </div>
     """
-    return render_page("Settings", body, user=user)
+    return render_page("Settings", body, user=user, prefs=p, active_nav="settings")
 
 
-def render_new_repo_page(orgs: list[dict[str, Any]], user: dict[str, Any], error: str = "") -> str:
+def render_new_repo_page(orgs: list[dict[str, Any]], user: dict[str, Any], error: str = "", prefs: dict[str, Any] | None = None) -> str:
     owners = [user["username"]] + [o["name"] for o in orgs if o["name"].lower() != user["username"].lower()]
     owner_opts = "".join(f'<option value="{esc(o)}">{esc(o)}</option>' for o in owners)
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
@@ -1930,10 +2937,10 @@ def render_new_repo_page(orgs: list[dict[str, Any]], user: dict[str, Any], error
       </form>
     </div>
     """
-    return render_page("New repository", body, user=user)
+    return render_page("New repository", body, user=user, prefs=prefs, active_nav="new")
 
 
-def render_import_page(orgs: list[dict[str, Any]], user: dict[str, Any] | None, error: str = "") -> str:
+def render_import_page(orgs: list[dict[str, Any]], user: dict[str, Any] | None, error: str = "", prefs: dict[str, Any] | None = None) -> str:
     owners = ([user["username"]] if user else []) + [o["name"] for o in orgs]
     seen = set()
     uniq_owners = []
@@ -1957,10 +2964,10 @@ def render_import_page(orgs: list[dict[str, Any]], user: dict[str, Any] | None, 
       </form>
     </div>
     """
-    return render_page("Import repository", body, user=user)
+    return render_page("Import repository", body, user=user, prefs=prefs, active_nav="import")
 
 
-def render_login_page(error: str = "") -> str:
+def render_login_page(error: str = "", prefs: dict[str, Any] | None = None) -> str:
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
     body = f"""
     <div class="card form-card" style="max-width:400px;">
@@ -1972,14 +2979,14 @@ def render_login_page(error: str = "") -> str:
         <button class="btn btn-primary" style="width:100%;" type="submit">Sign in</button>
       </form>
       <p style="margin:14px 0 0;font-size:12.5px;color:var(--text-secondary);text-align:center;">
-        No account? <a href="/register">Create one</a>
+        New here? <a href="/register">Create an account</a>
       </p>
     </div>
     """
-    return render_page("Sign in", body)
+    return render_page("Sign in", body, prefs=prefs)
 
 
-def render_register_page(error: str = "") -> str:
+def render_register_page(error: str = "", prefs: dict[str, Any] | None = None) -> str:
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
     body = f"""
     <div class="card form-card" style="max-width:400px;">
@@ -1991,15 +2998,19 @@ def render_register_page(error: str = "") -> str:
         <div class="field"><label>Password</label><input type="password" name="password" required></div>
         <button class="btn btn-primary" style="width:100%;" type="submit">Create account</button>
       </form>
+      <p style="margin:14px 0 0;font-size:12.5px;color:var(--text-secondary);text-align:center;">
+        Already have an account? <a href="/login">Sign in</a>
+      </p>
     </div>
     """
-    return render_page("Register", body)
+    return render_page("Register", body, prefs=prefs)
 
 
 def render_tokens_page(
     user: dict[str, Any],
     tokens: list[dict[str, Any]],
     newly_created: str = "",
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     new_box = ""
     if newly_created:
@@ -2024,14 +3035,15 @@ def render_tokens_page(
         for t in tokens
     )
     body = f"""
-    <div style="max-width:640px;margin:0 auto;">
+    <div style="max-width:680px;margin:0 auto;">
       <div class="page-toolbar">
         <div class="page-title-row">
-          <h1>Personal Access Tokens</h1>
+          {ICON_SETTINGS}
+          <h1>Settings</h1>
         </div>
-        <a class="btn btn-sm" href="/settings">Settings</a>
       </div>
-      <p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">Use tokens for <code>git push</code>, the <code>ah</code> CLI, and REST API authentication.</p>
+      {render_settings_tabs("tokens", user)}
+      <p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">Use Personal Access Tokens for <code>git push</code>, the <code>ah</code> CLI, and REST API authentication.</p>
       {new_box}
       <div class="card" style="padding:16px 18px;margin-bottom:14px;">
         <form method="post" action="/settings/tokens" style="display:flex;gap:8px;align-items:flex-end;">
@@ -2042,4 +3054,4 @@ def render_tokens_page(
       <div class="card">{rows or '<div class="empty-state">No tokens created yet.</div>'}</div>
     </div>
     """
-    return render_page("Personal Access Tokens", body, user=user)
+    return render_page("Personal Access Tokens", body, user=user, prefs=prefs, active_nav="settings")

@@ -464,6 +464,87 @@ def cmd_open(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_org_list(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    host = resolve_host(args.host, cfg)
+    token = resolve_token(cfg)
+    status, data = _api_request(host, "/api/orgs", token=token)
+    if status != 200:
+        print(f"Error: {data.get('error', f'HTTP {status}')}", file=sys.stderr)
+        return 1
+    orgs = data.get("orgs") or []
+    if not orgs:
+        print("No organizations found.")
+        return 0
+    w = max(len(o["name"]) for o in orgs)
+    for o in orgs:
+        gh = f"gh:{o['github_org']}" if o.get("github_org") else "-"
+        cnt = int(o.get("repo_count", 0))
+        desc = (o.get("description") or "").strip()
+        if len(desc) > 54:
+            desc = desc[:51] + "..."
+        print(f"{o['name']:<{w}}  {cnt:>3} repos  {gh:<18}  {desc}")
+    return 0
+
+
+def cmd_org_sync(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    host = resolve_host(args.host, cfg)
+    token = resolve_token(cfg)
+    path = f"/api/orgs/{urllib.parse.quote(args.org)}/sync"
+    status, data = _api_request(host, path, method="POST", payload={"sync_mode": args.mode}, token=token)
+    if status != 200 or not data.get("ok"):
+        print(f"Error: {data.get('error', f'HTTP {status}')}", file=sys.stderr)
+        return 1
+    print(
+        f"Synced {data.get('org', args.org)}: {data.get('total', 0)} repos "
+        f"(created={data.get('created', 0)}, updated={data.get('updated', 0)})."
+    )
+    return 0
+
+
+def cmd_repo_sync(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    host = resolve_host(args.host, cfg)
+    token = resolve_token(cfg)
+    try:
+        owner, name = _split_repo_slug(args.repo, cfg.get("username", ""))
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    path = f"/api/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(name)}/sync"
+    status, data = _api_request(host, path, method="POST", payload={}, token=token)
+    if status != 200 or not data.get("ok"):
+        print(f"Error: {data.get('error', f'HTTP {status}')}", file=sys.stderr)
+        return 1
+    print(f"Synced {owner}/{name} ({data.get('action', 'sync')}).")
+    return 0
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    host = resolve_host(args.host, cfg)
+    token = resolve_token(cfg)
+    q = urllib.parse.urlencode({"q": args.query})
+    status, data = _api_request(host, f"/api/search?{q}", token=token)
+    if status != 200:
+        print(f"Error: {data.get('error', f'HTTP {status}')}", file=sys.stderr)
+        return 1
+    repos = data.get("repos") or []
+    code = data.get("code") or []
+    if repos:
+        print(f"Repositories ({len(repos)}):")
+        for r in repos:
+            print(f"  {r['owner']}/{r['name']}  {r.get('description') or ''}")
+    if code:
+        print(f"Code matches ({len(code)}):")
+        for m in code:
+            print(f"  {m['owner']}/{m['repo']}:{m['path']}:{m['line']}: {m['text'].strip()}")
+    if not repos and not code:
+        print("No matches found.")
+    return 0
+
+
 # ---- Interactive Curses TUI ----
 
 
@@ -811,6 +892,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_rlangs.add_argument("repo", help="Repository in <owner>/<repo> format")
     p_rlangs.add_argument("--host", help="Override AchillesHub host URL")
     p_rlangs.set_defaults(func=cmd_repo_langs)
+
+    p_rsync = repo_sub.add_parser("sync", help="Trigger GitHub sync for a repository")
+    p_rsync.add_argument("repo", help="Repository in <owner>/<repo> format")
+    p_rsync.add_argument("--host", help="Override AchillesHub host URL")
+    p_rsync.set_defaults(func=cmd_repo_sync)
+
+    # ah org ...
+    p_org = sub.add_parser("org", help="Manage organizations")
+    org_sub = p_org.add_subparsers(dest="org_cmd", required=True)
+
+    p_olist = org_sub.add_parser("list", help="List organizations")
+    p_olist.add_argument("--host", help="Override AchillesHub host URL")
+    p_olist.set_defaults(func=cmd_org_list)
+
+    p_osync = org_sub.add_parser("sync", help="Sync a GitHub organization")
+    p_osync.add_argument("org", help="Organization name")
+    p_osync.add_argument("--mode", choices=("bidirectional", "pull"), default="bidirectional", help="Sync mode")
+    p_osync.add_argument("--host", help="Override AchillesHub host URL")
+    p_osync.set_defaults(func=cmd_org_sync)
+
+    # ah search ...
+    p_search = sub.add_parser("search", help="Search repositories and code")
+    p_search.add_argument("query", help="Search query")
+    p_search.add_argument("--host", help="Override AchillesHub host URL")
+    p_search.set_defaults(func=cmd_search)
 
     # ah issue ...
     p_issue = sub.add_parser("issue", help="Manage repository issues")

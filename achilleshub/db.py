@@ -13,6 +13,10 @@ def utcnow_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def current_month_str() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
+
+
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
@@ -48,6 +52,10 @@ CREATE TABLE IF NOT EXISTS orgs (
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     display_name TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    github_org TEXT NOT NULL DEFAULT '',
+    sync_mode TEXT NOT NULL DEFAULT 'off',
+    last_synced_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -58,8 +66,35 @@ CREATE TABLE IF NOT EXISTS repos (
     description TEXT NOT NULL DEFAULT '',
     is_private INTEGER NOT NULL DEFAULT 0,
     default_branch TEXT NOT NULL DEFAULT 'main',
+    github_url TEXT NOT NULL DEFAULT '',
+    sync_mode TEXT NOT NULL DEFAULT 'off',
+    last_synced_at TEXT NOT NULL DEFAULT '',
+    last_sync_status TEXT NOT NULL DEFAULT '',
+    last_sync_error TEXT NOT NULL DEFAULT '',
+    forked_from TEXT NOT NULL DEFAULT '',
+    fork_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     UNIQUE(owner, name)
+);
+
+CREATE TABLE IF NOT EXISTS stars (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, repo_id)
+);
+
+CREATE TABLE IF NOT EXISTS monthly_votes (
+    month TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    UNIQUE(month, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS issues (
@@ -114,24 +149,86 @@ class Database:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    def _ensure_columns(self, conn: sqlite3.Connection, table: str, columns: list[tuple[str, str]]) -> None:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        for col_name, col_def in columns:
+            if col_name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+
     def _init_db(self) -> None:
         with self._lock:
             conn = self._connect()
             try:
                 conn.executescript(SCHEMA_SQL)
-                # Auto-seed AchillesOrg on first boot
+
+                # Idempotent migrations for existing databases
+                self._ensure_columns(
+                    conn,
+                    "orgs",
+                    [
+                        ("website", "TEXT NOT NULL DEFAULT ''"),
+                        ("github_org", "TEXT NOT NULL DEFAULT ''"),
+                        ("sync_mode", "TEXT NOT NULL DEFAULT 'off'"),
+                        ("last_synced_at", "TEXT NOT NULL DEFAULT ''"),
+                    ],
+                )
+                self._ensure_columns(
+                    conn,
+                    "repos",
+                    [
+                        ("github_url", "TEXT NOT NULL DEFAULT ''"),
+                        ("sync_mode", "TEXT NOT NULL DEFAULT 'off'"),
+                        ("last_synced_at", "TEXT NOT NULL DEFAULT ''"),
+                        ("last_sync_status", "TEXT NOT NULL DEFAULT ''"),
+                        ("last_sync_error", "TEXT NOT NULL DEFAULT ''"),
+                        ("forked_from", "TEXT NOT NULL DEFAULT ''"),
+                        ("fork_count", "INTEGER NOT NULL DEFAULT 0"),
+                    ],
+                )
+
+                now = utcnow_iso()
+                # Auto-seed AchillesOrg
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO orgs (name, display_name, description, created_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT OR IGNORE INTO orgs (name, display_name, description, website, github_org, sync_mode, last_synced_at, created_at)
+                    VALUES (?, ?, ?, '', ?, 'off', '', ?)
                     """,
                     (
                         "AchillesOrg",
                         "AchillesOrg",
                         "Home of the Achilles programming language ecosystem — AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and KilnSH.",
-                        utcnow_iso(),
+                        "AchillesOrg",
+                        now,
                     ),
                 )
+                # Ensure upgraded AchillesOrg has github_org populated if empty
+                conn.execute(
+                    "UPDATE orgs SET github_org = 'AchillesOrg' WHERE name = 'AchillesOrg' COLLATE NOCASE AND github_org = ''"
+                )
+
+                # Auto-seed kilnorg
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO orgs (name, display_name, description, website, github_org, sync_mode, last_synced_at, created_at)
+                    VALUES (?, ?, ?, '', ?, 'off', '', ?)
+                    """,
+                    (
+                        "kilnorg",
+                        "kilnorg",
+                        "Kiln GNU/Linux — a Debian-based Linux distribution, GlazeDE desktop and Glaze Mobile.",
+                        "kilnorg",
+                        now,
+                    ),
+                )
+                conn.execute(
+                    "UPDATE orgs SET github_org = 'kilnorg' WHERE name = 'kilnorg' COLLATE NOCASE AND github_org = ''"
+                )
+
+                # Default app settings
+                conn.execute(
+                    "INSERT OR IGNORE INTO app_settings (key, value) VALUES ('sync_interval_minutes', '5')"
+                )
+
                 conn.commit()
             finally:
                 conn.close()
@@ -151,6 +248,34 @@ class Database:
             try:
                 rows = conn.execute(sql, params).fetchall()
                 return [dict(r) for r in rows]
+            finally:
+                conn.close()
+
+    # ---- App Settings ----
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        row = self._fetchone("SELECT value FROM app_settings WHERE key = ?", (key,))
+        return str(row["value"]) if row is not None else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def delete_setting(self, key: str) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+                conn.commit()
             finally:
                 conn.close()
 
@@ -276,21 +401,94 @@ class Database:
     def get_org(self, name: str) -> dict[str, Any] | None:
         return self._fetchone("SELECT * FROM orgs WHERE name = ? COLLATE NOCASE", (name,))
 
-    def list_orgs(self) -> list[dict[str, Any]]:
-        return self._fetchall("SELECT * FROM orgs ORDER BY name ASC")
+    def list_orgs(self, include_private_counts: bool = False) -> list[dict[str, Any]]:
+        orgs = self._fetchall("SELECT * FROM orgs ORDER BY name ASC")
+        for o in orgs:
+            o["repo_count"] = self.count_org_repos(o["name"], include_private=include_private_counts)
+        return orgs
 
-    def create_org(self, name: str, display_name: str = "", description: str = "") -> dict[str, Any]:
+    def count_org_repos(self, org_name: str, include_private: bool = False) -> int:
+        if include_private:
+            row = self._fetchone(
+                "SELECT COUNT(*) AS c FROM repos WHERE owner = ? COLLATE NOCASE",
+                (org_name,),
+            )
+        else:
+            row = self._fetchone(
+                "SELECT COUNT(*) AS c FROM repos WHERE owner = ? COLLATE NOCASE AND is_private = 0",
+                (org_name,),
+            )
+        return int(row["c"]) if row else 0
+
+    def create_org(
+        self,
+        name: str,
+        display_name: str = "",
+        description: str = "",
+        website: str = "",
+        github_org: str = "",
+        sync_mode: str = "off",
+    ) -> dict[str, Any]:
         now = utcnow_iso()
+        if sync_mode not in ("off", "pull", "bidirectional"):
+            sync_mode = "off"
         with self._lock:
             conn = self._connect()
             try:
                 cur = conn.execute(
-                    "INSERT INTO orgs (name, display_name, description, created_at) VALUES (?, ?, ?, ?)",
-                    (name, display_name or name, description, now),
+                    """
+                    INSERT INTO orgs (name, display_name, description, website, github_org, sync_mode, last_synced_at, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, '', ?)
+                    """,
+                    (name, display_name or name, description, website, github_org, sync_mode, now),
                 )
                 conn.commit()
                 row = conn.execute("SELECT * FROM orgs WHERE id = ?", (cur.lastrowid,)).fetchone()
                 return dict(row)
+            finally:
+                conn.close()
+
+    def update_org(
+        self,
+        name: str,
+        *,
+        display_name: str | None = None,
+        description: str | None = None,
+        website: str | None = None,
+        github_org: str | None = None,
+        sync_mode: str | None = None,
+        last_synced_at: str | None = None,
+    ) -> dict[str, Any] | None:
+        sets: list[str] = []
+        params: list[Any] = []
+        if display_name is not None:
+            sets.append("display_name = ?")
+            params.append(display_name)
+        if description is not None:
+            sets.append("description = ?")
+            params.append(description)
+        if website is not None:
+            sets.append("website = ?")
+            params.append(website)
+        if github_org is not None:
+            sets.append("github_org = ?")
+            params.append(github_org)
+        if sync_mode is not None and sync_mode in ("off", "pull", "bidirectional"):
+            sets.append("sync_mode = ?")
+            params.append(sync_mode)
+        if last_synced_at is not None:
+            sets.append("last_synced_at = ?")
+            params.append(last_synced_at)
+        if not sets:
+            return self.get_org(name)
+        params.append(name)
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(f"UPDATE orgs SET {', '.join(sets)} WHERE name = ? COLLATE NOCASE", tuple(params))
+                conn.commit()
+                row = conn.execute("SELECT * FROM orgs WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+                return dict(row) if row else None
             finally:
                 conn.close()
 
@@ -303,23 +501,140 @@ class Database:
         description: str = "",
         is_private: bool = False,
         default_branch: str = "main",
+        github_url: str = "",
+        sync_mode: str = "off",
+        forked_from: str = "",
     ) -> dict[str, Any]:
         now = utcnow_iso()
+        if sync_mode not in ("off", "pull", "bidirectional"):
+            sync_mode = "off"
         with self._lock:
             conn = self._connect()
             try:
                 cur = conn.execute(
                     """
-                    INSERT INTO repos (owner, name, description, is_private, default_branch, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO repos (
+                        owner, name, description, is_private, default_branch,
+                        github_url, sync_mode, last_synced_at, last_sync_status, last_sync_error,
+                        forked_from, fork_count, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 0, ?)
                     """,
-                    (owner, name, description, 1 if is_private else 0, default_branch, now),
+                    (owner, name, description, 1 if is_private else 0, default_branch, github_url, sync_mode, forked_from, now),
                 )
                 conn.commit()
                 row = conn.execute("SELECT * FROM repos WHERE id = ?", (cur.lastrowid,)).fetchone()
                 return dict(row)
             finally:
                 conn.close()
+
+    def increment_fork_count(self, repo_id: int) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("UPDATE repos SET fork_count = fork_count + 1 WHERE id = ?", (repo_id,))
+                conn.commit()
+            finally:
+                conn.close()
+
+    # ---- Stars ----
+
+    def toggle_star(self, user_id: int, repo_id: int) -> tuple[bool, int]:
+        """Toggle star for (user_id, repo_id). Returns (is_starred_now, total_star_count)."""
+        with self._lock:
+            conn = self._connect()
+            try:
+                existing = conn.execute(
+                    "SELECT 1 FROM stars WHERE user_id = ? AND repo_id = ?",
+                    (user_id, repo_id),
+                ).fetchone()
+                if existing:
+                    conn.execute("DELETE FROM stars WHERE user_id = ? AND repo_id = ?", (user_id, repo_id))
+                    starred = False
+                else:
+                    conn.execute(
+                        "INSERT INTO stars (user_id, repo_id, created_at) VALUES (?, ?, ?)",
+                        (user_id, repo_id, utcnow_iso()),
+                    )
+                    starred = True
+                conn.commit()
+                row = conn.execute("SELECT COUNT(*) AS c FROM stars WHERE repo_id = ?", (repo_id,)).fetchone()
+                return starred, int(row["c"]) if row else 0
+            finally:
+                conn.close()
+
+    def count_stars(self, repo_id: int) -> int:
+        row = self._fetchone("SELECT COUNT(*) AS c FROM stars WHERE repo_id = ?", (repo_id,))
+        return int(row["c"]) if row else 0
+
+    def is_starred(self, user_id: int | None, repo_id: int) -> bool:
+        if not user_id:
+            return False
+        row = self._fetchone("SELECT 1 AS ok FROM stars WHERE user_id = ? AND repo_id = ?", (user_id, repo_id))
+        return row is not None
+
+    def star_counts_map(self) -> dict[int, int]:
+        rows = self._fetchall("SELECT repo_id, COUNT(*) AS c FROM stars GROUP BY repo_id")
+        return {int(r["repo_id"]): int(r["c"]) for r in rows}
+
+    # ---- Monthly Repo of the Month Votes ----
+
+    def cast_monthly_vote(self, month: str, user_id: int, repo_id: int) -> None:
+        now = utcnow_iso()
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO monthly_votes (month, user_id, repo_id, created_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(month, user_id) DO UPDATE SET
+                        repo_id = excluded.repo_id,
+                        created_at = excluded.created_at
+                    """,
+                    (month, user_id, repo_id, now),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def get_user_monthly_vote(self, month: str, user_id: int | None) -> int | None:
+        if not user_id:
+            return None
+        row = self._fetchone(
+            "SELECT repo_id FROM monthly_votes WHERE month = ? AND user_id = ?",
+            (month, user_id),
+        )
+        return int(row["repo_id"]) if row else None
+
+    def get_monthly_vote_counts(self, month: str) -> dict[int, int]:
+        rows = self._fetchall(
+            "SELECT repo_id, COUNT(*) AS c FROM monthly_votes WHERE month = ? GROUP BY repo_id",
+            (month,),
+        )
+        return {int(r["repo_id"]): int(r["c"]) for r in rows}
+
+    def get_past_monthly_winners(self, current_month: str) -> list[dict[str, Any]]:
+        rows = self._fetchall(
+            """
+            SELECT mv.month, r.id AS repo_id, r.owner, r.name, r.description, COUNT(*) AS votes
+            FROM monthly_votes mv
+            JOIN repos r ON r.id = mv.repo_id
+            WHERE mv.month < ? AND r.is_private = 0
+            GROUP BY mv.month, r.id
+            ORDER BY mv.month DESC, votes DESC, r.id ASC
+            """,
+            (current_month,),
+        )
+        winners: list[dict[str, Any]] = []
+        seen_months: set[str] = set()
+        for r in rows:
+            m = r["month"]
+            if m in seen_months:
+                continue
+            seen_months.add(m)
+            winners.append(r)
+        return winners
 
     def get_repo(self, owner: str, name: str) -> dict[str, Any] | None:
         return self._fetchone(
@@ -335,6 +650,97 @@ class Database:
                 conn.commit()
             finally:
                 conn.close()
+
+    def update_repo(
+        self,
+        repo_id: int,
+        *,
+        description: str | None = None,
+        is_private: bool | None = None,
+        default_branch: str | None = None,
+        github_url: str | None = None,
+        sync_mode: str | None = None,
+    ) -> dict[str, Any] | None:
+        sets: list[str] = []
+        params: list[Any] = []
+        if description is not None:
+            sets.append("description = ?")
+            params.append(description)
+        if is_private is not None:
+            sets.append("is_private = ?")
+            params.append(1 if is_private else 0)
+        if default_branch is not None:
+            sets.append("default_branch = ?")
+            params.append(default_branch)
+        if github_url is not None:
+            sets.append("github_url = ?")
+            params.append(github_url)
+        if sync_mode is not None and sync_mode in ("off", "pull", "bidirectional"):
+            sets.append("sync_mode = ?")
+            params.append(sync_mode)
+        if not sets:
+            return self._fetchone("SELECT * FROM repos WHERE id = ?", (repo_id,))
+        params.append(repo_id)
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(f"UPDATE repos SET {', '.join(sets)} WHERE id = ?", tuple(params))
+                conn.commit()
+                row = conn.execute("SELECT * FROM repos WHERE id = ?", (repo_id,)).fetchone()
+                return dict(row) if row else None
+            finally:
+                conn.close()
+
+    def update_repo_sync_status(
+        self,
+        repo_id: int,
+        status: str,
+        error: str = "",
+        synced_at: str | None = None,
+    ) -> None:
+        ts = synced_at if synced_at is not None else utcnow_iso()
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE repos SET last_synced_at = ?, last_sync_status = ?, last_sync_error = ? WHERE id = ?",
+                    (ts, status, error, repo_id),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def delete_repo(self, repo_id: int) -> bool:
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute("DELETE FROM repos WHERE id = ?", (repo_id,))
+                conn.commit()
+                return cur.rowcount > 0
+            finally:
+                conn.close()
+
+    def list_synced_repos(self) -> list[dict[str, Any]]:
+        return self._fetchall(
+            "SELECT * FROM repos WHERE sync_mode IN ('pull', 'bidirectional') AND github_url != '' ORDER BY owner, name"
+        )
+
+    def find_repos_by_github(self, full_name: str = "", clone_url: str = "") -> list[dict[str, Any]]:
+        """Find repos matching a GitHub full_name (org/repo) or clone_url."""
+        all_repos = self._fetchall("SELECT * FROM repos WHERE github_url != ''")
+        matches: list[dict[str, Any]] = []
+        fn_norm = full_name.strip().strip("/").lower()
+        url_norm = clone_url.strip().rstrip("/").removesuffix(".git").lower()
+        for r in all_repos:
+            gh = (r.get("github_url") or "").strip().rstrip("/").removesuffix(".git").lower()
+            if not gh:
+                continue
+            if url_norm and gh == url_norm:
+                matches.append(r)
+                continue
+            if fn_norm and (gh.endswith(f"/{fn_norm}") or f"{r['owner']}/{r['name']}".lower() == fn_norm):
+                matches.append(r)
+        return matches
 
     def list_repos(
         self,

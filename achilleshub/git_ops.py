@@ -453,3 +453,261 @@ def find_readme(repo_path: str, ref: str, subpath: str = "") -> tuple[str, str] 
     if raw is None:
         return None
     return chosen["name"], raw.decode("utf-8", errors="replace")
+
+
+def delete_bare_repo(data_dir: str, owner: str, name: str) -> None:
+    """Remove a bare repository directory from disk if it exists."""
+    path = repo_disk_path(data_dir, owner, name)
+    root = os.path.abspath(repos_root(data_dir))
+    abs_path = os.path.abspath(path)
+    if not abs_path.startswith(root + os.sep):
+        raise ValueError("Refusing to delete path outside repos root")
+    if os.path.isdir(abs_path):
+        shutil.rmtree(abs_path)
+
+
+def fork_bare_repo(
+    data_dir: str,
+    src_owner: str,
+    src_name: str,
+    dst_owner: str,
+    dst_name: str,
+) -> tuple[str, str]:
+    """Clone an existing bare repo into a new owner/name bare repo. Returns `(dst_path, default_branch)`."""
+    src_path = repo_disk_path(data_dir, src_owner, src_name)
+    if not os.path.isdir(src_path):
+        raise FileNotFoundError(f"Source repository not found on disk: {src_owner}/{src_name}")
+    dst_owner = validate_slug(dst_owner, "owner")
+    dst_name = validate_slug(dst_name, "repository name")
+    dst_path = os.path.join(repos_root(data_dir), dst_owner, f"{dst_name}.git")
+    if os.path.exists(dst_path):
+        raise FileExistsError(f"Repository already exists on disk: {dst_owner}/{dst_name}")
+    os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+    if is_empty_repo(src_path):
+        create_bare_repo(data_dir, dst_owner, dst_name, default_branch=get_default_branch(src_path))
+        return dst_path, get_default_branch(src_path)
+    proc = subprocess.run(
+        ["git", "clone", "--bare", src_path, dst_path],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        shutil.rmtree(dst_path, ignore_errors=True)
+        raise RuntimeError(f"Fork failed: {proc.stderr.strip() or proc.stdout.strip()}")
+    _run_git(dst_path, ["config", "http.receivepack", "true"], check=True)
+    _run_git(dst_path, ["config", "http.uploadpack", "true"], check=True)
+    return dst_path, get_default_branch(dst_path) or "main"
+
+
+def set_default_branch(repo_path: str, branch: str) -> bool:
+    """Update HEAD symbolic-ref of a bare repository to point to `branch`."""
+    if not os.path.isdir(repo_path) or not branch:
+        return False
+    proc = _run_git(repo_path, ["symbolic-ref", "HEAD", f"refs/heads/{branch}"])
+    return proc.returncode == 0
+
+
+def archive_repo(repo_path: str, ref: str, fmt: str = "tar.gz", prefix: str = "") -> bytes | None:
+    """Export a repository ref as a tar.gz or zip archive via `git archive`."""
+    if not os.path.isdir(repo_path) or not resolve_ref(repo_path, ref):
+        return None
+    if fmt not in ("tar.gz", "zip"):
+        raise ValueError(f"Unsupported archive format: {fmt}")
+    args = ["archive", f"--format={fmt}"]
+    if prefix:
+        clean_prefix = prefix.rstrip("/") + "/"
+        args.append(f"--prefix={clean_prefix}")
+    args.append(ref)
+    proc = _run_git(repo_path, args)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def list_tags_detailed(repo_path: str) -> list[dict[str, Any]]:
+    """List tags sorted newest-first with commit SHA, date, and subject."""
+    if not os.path.isdir(repo_path):
+        return []
+    fmt = "%(refname:short)%00%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)%00%(creatordate:iso-strict)%00%(subject)"
+    proc = _run_git(repo_path, ["for-each-ref", "--sort=-creatordate", f"--format={fmt}", "refs/tags/"])
+    if proc.returncode != 0:
+        return []
+    tags: list[dict[str, Any]] = []
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        parts = line.split("\x00")
+        if len(parts) < 4:
+            continue
+        name, sha, date_str, subject = parts[0], parts[1], parts[2], parts[3]
+        if not name:
+            continue
+        tags.append(
+            {
+                "name": name,
+                "sha": sha,
+                "short_sha": sha[:7] if sha else "",
+                "date": date_str,
+                "subject": subject.strip(),
+            }
+        )
+    return tags
+
+
+def grep_repo(repo_path: str, ref: str, query: str, max_matches: int = 40) -> list[dict[str, Any]]:
+    """Search file contents inside a bare repository at `ref` using `git grep`."""
+    q = query.strip()
+    if not q or not os.path.isdir(repo_path) or not resolve_ref(repo_path, ref):
+        return []
+    proc = _run_git(
+        repo_path,
+        ["grep", "-n", "-i", "-I", "--fixed-strings", "-e", q, ref],
+    )
+    if proc.returncode not in (0, 1):
+        return []
+    matches: list[dict[str, Any]] = []
+    prefix = f"{ref}:"
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        if len(matches) >= max_matches:
+            break
+        if line.startswith(prefix):
+            rest = line[len(prefix) :]
+        else:
+            rest = line
+        # Format: <path>:<lineno>:<text>
+        first = rest.find(":")
+        if first == -1:
+            continue
+        second = rest.find(":", first + 1)
+        if second == -1:
+            continue
+        filepath = rest[:first]
+        lineno_s = rest[first + 1 : second]
+        snippet = rest[second + 1 :]
+        if not lineno_s.isdigit():
+            continue
+        matches.append(
+            {
+                "path": filepath,
+                "line": int(lineno_s),
+                "text": snippet[:240],
+            }
+        )
+    return matches
+
+
+def sanitize_repo_filepath(filepath: str) -> str:
+    """Validate and normalize a repository-relative file path for web commits."""
+    clean = filepath.strip().replace("\\", "/").strip("/")
+    if not clean:
+        raise ValueError("File path cannot be empty.")
+    parts = clean.split("/")
+    for seg in parts:
+        if not seg or seg in (".", "..", ".git"):
+            raise ValueError(f"Invalid path segment: {seg!r}")
+    return "/".join(parts)
+
+
+def commit_file_to_bare_repo(
+    repo_path: str,
+    branch: str,
+    filepath: str,
+    content_bytes: bytes,
+    message: str,
+    author_name: str,
+    author_email: str,
+) -> tuple[bool, str]:
+    """Create or update a file directly inside a bare repository using Git plumbing (no working tree)."""
+    if not os.path.isdir(repo_path):
+        return False, "Repository does not exist on disk."
+    try:
+        clean_path = sanitize_repo_filepath(filepath)
+    except ValueError as exc:
+        return False, str(exc)
+
+    branch = branch.strip() or "main"
+    commit_msg = message.strip() or f"Update {clean_path}"
+
+    # 1. Write blob object into bare repo
+    hash_proc = subprocess.run(
+        ["git", "--git-dir", repo_path, "hash-object", "-w", "--stdin"],
+        input=content_bytes,
+        capture_output=True,
+    )
+    if hash_proc.returncode != 0:
+        return False, f"hash-object failed: {hash_proc.stderr.decode('utf-8', errors='replace').strip()}"
+    blob_sha = hash_proc.stdout.decode("utf-8", errors="replace").strip()
+
+    # 2. Check existing parent commit on branch
+    parent_proc = _run_git(repo_path, ["rev-parse", "--verify", f"refs/heads/{branch}"])
+    parent_sha = parent_proc.stdout.decode("utf-8", errors="replace").strip() if parent_proc.returncode == 0 else ""
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "GIT_AUTHOR_NAME": author_name or "AchillesHub",
+            "GIT_AUTHOR_EMAIL": author_email or "noreply@achilleshub.local",
+            "GIT_COMMITTER_NAME": author_name or "AchillesHub",
+            "GIT_COMMITTER_EMAIL": author_email or "noreply@achilleshub.local",
+        }
+    )
+
+    with tempfile.TemporaryDirectory(prefix="achilleshub-idx-") as tmp:
+        idx_file = os.path.join(tmp, "index")
+        env["GIT_INDEX_FILE"] = idx_file
+
+        if parent_sha:
+            rt = subprocess.run(
+                ["git", "--git-dir", repo_path, "read-tree", parent_sha],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            if rt.returncode != 0:
+                return False, f"read-tree failed: {rt.stderr.strip()}"
+
+        ui = subprocess.run(
+            [
+                "git",
+                "--git-dir",
+                repo_path,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"100644,{blob_sha},{clean_path}",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if ui.returncode != 0:
+            return False, f"update-index failed: {ui.stderr.strip()}"
+
+        wt = subprocess.run(
+            ["git", "--git-dir", repo_path, "write-tree"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if wt.returncode != 0:
+            return False, f"write-tree failed: {wt.stderr.strip()}"
+        tree_sha = wt.stdout.strip()
+
+        ct_args = ["git", "--git-dir", repo_path, "commit-tree", tree_sha]
+        if parent_sha:
+            ct_args.extend(["-p", parent_sha])
+        ct_args.extend(["-m", commit_msg])
+        ct = subprocess.run(ct_args, capture_output=True, text=True, env=env)
+        if ct.returncode != 0:
+            return False, f"commit-tree failed: {ct.stderr.strip()}"
+        commit_sha = ct.stdout.strip()
+
+        ur_args = ["git", "--git-dir", repo_path, "update-ref", f"refs/heads/{branch}", commit_sha]
+        if parent_sha:
+            ur_args.append(parent_sha)
+        ur = subprocess.run(ur_args, capture_output=True, text=True, env=env)
+        if ur.returncode != 0:
+            return False, f"update-ref failed: {ur.stderr.strip()}"
+
+        if not parent_sha:
+            set_default_branch(repo_path, branch)
+
+    return True, commit_sha

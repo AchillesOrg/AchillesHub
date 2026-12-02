@@ -1,4 +1,4 @@
-"""HTTP server for AchillesHub: Git Smart HTTP, web UI, and JSON REST API."""
+"""HTTP server for AchillesHub: Git Smart HTTP, web UI, bidirectional GitHub sync, and JSON REST API."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import mimetypes
 import os
 import re
+import threading
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,30 +24,52 @@ from .auth import (
     hash_password,
     verify_password,
 )
-from .db import Database
+from .db import Database, current_month_str
 from .git_ops import (
+    archive_repo,
+    commit_file_to_bare_repo,
     compare_branches,
     compute_repo_languages,
     create_bare_repo,
+    delete_bare_repo,
     find_dpl_license,
     find_readme,
+    fork_bare_repo,
     get_commit_detail,
     get_default_branch,
+    grep_repo,
     import_from_url,
     is_empty_repo,
     list_branches,
     list_commits,
     list_tags,
+    list_tags_detailed,
     list_tree,
     merge_pr_branches,
     read_blob,
     repo_disk_path,
     resolve_ref,
     run_git_http_backend,
+    sanitize_repo_filepath,
+    set_default_branch,
     validate_slug,
 )
+from .github_sync import (
+    SyncScheduler,
+    github_whoami,
+    resolve_github_token,
+    sync_all_repos,
+    sync_github_org,
+    sync_repo_bidirectional,
+    sync_repo_pull,
+    sync_repo_push,
+    token_source_label,
+    verify_github_webhook_signature,
+)
 from .languages import ACHILLES_LANG_NAMES, detect_language, explain_achilles_code, highlight_code
+from .markdown_render import render_markdown
 from .templates import (
+    normalize_prefs,
     render_blob_view,
     render_commit_detail,
     render_commits_list,
@@ -65,8 +88,20 @@ from .templates import (
     render_settings_page,
     render_tokens_page,
 )
+from .templates_extra import (
+    render_file_editor_page,
+    render_github_settings_page,
+    render_monthly_page,
+    render_new_org_page,
+    render_org_settings_page,
+    render_orgs_list,
+    render_releases_page,
+    render_repo_settings_page,
+    render_search_page,
+)
 
 HIGHLIGHT_COOKIE_NAME = "ach_highlight_langs"
+PREFS_COOKIE_NAME = "ach_prefs"
 
 GIT_HTTP_RE = re.compile(
     r"^/([^/]+)/([^/]+)\.git/(info/refs|git-upload-pack|git-receive-pack|HEAD|objects/.+)$"
@@ -88,6 +123,44 @@ class AchillesHubApp:
         ref = get_default_branch(rpath)
         return compute_repo_languages(rpath, ref)
 
+    def trigger_bidirectional_push_async(self, repo: dict[str, Any]) -> None:
+        if repo.get("sync_mode") == "bidirectional" and (repo.get("github_url") or "").strip():
+            owner, name = repo["owner"], repo["name"]
+            t = threading.Thread(
+                target=sync_repo_push,
+                args=(self.db, self.data_dir, owner, name),
+                name=f"gh-push-{owner}-{name}",
+                daemon=True,
+            )
+            t.start()
+
+    def search_code_across_repos(self, query: str, include_private: bool = False, max_total: int = 80) -> list[dict[str, Any]]:
+        q = query.strip()
+        if not q:
+            return []
+        repos = self.db.list_repos(include_private=include_private)
+        results: list[dict[str, Any]] = []
+        for r in repos:
+            if len(results) >= max_total:
+                break
+            rpath = repo_disk_path(self.data_dir, r["owner"], r["name"])
+            if is_empty_repo(rpath):
+                continue
+            branch = get_default_branch(rpath)
+            matches = grep_repo(rpath, branch, q, max_matches=min(15, max_total - len(results)))
+            for m in matches:
+                results.append(
+                    {
+                        "owner": r["owner"],
+                        "repo": r["name"],
+                        "branch": branch,
+                        "path": m["path"],
+                        "line": m["line"],
+                        "text": m["text"],
+                    }
+                )
+        return results
+
 
 class AchillesHubServer(ThreadingHTTPServer):
     daemon_threads = True
@@ -95,6 +168,7 @@ class AchillesHubServer(ThreadingHTTPServer):
 
     def __init__(self, server_address: tuple[str, int], data_dir: str, quiet: bool = False) -> None:
         self.app = AchillesHubApp(data_dir)
+        self.scheduler = SyncScheduler(self.app.db, self.app.data_dir)
         self.quiet = quiet
         super().__init__(server_address, AchillesHubHandler)
 
@@ -137,14 +211,13 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     break
                 size = int(size_str, 16)
                 if size == 0:
-                    # consume trailing CRLF / trailers
                     while True:
                         trailer = self.rfile.readline()
                         if not trailer or trailer in (b"\r\n", b"\n"):
                             break
                     break
                 chunks.append(self.rfile.read(size))
-                self.rfile.readline()  # trailing CRLF
+                self.rfile.readline()
             return b"".join(chunks)
 
         length_hdr = self.headers.get("Content-Length")
@@ -204,25 +277,46 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
     def _send_404(self, msg: str = "Not found") -> None:
         user = get_current_user(self.db, self.headers)
+        prefs = self._get_prefs()
         body = f'<div class="card empty-state"><h2 style="margin:0 0 8px;">404 — Not Found</h2><p>{msg}</p><a class="btn" href="/">Back to Explore</a></div>'
-        self._send_html(render_page("Not Found", body, user=user), status=404)
+        self._send_html(render_page("Not Found", body, user=user, prefs=prefs), status=404)
 
     def _can_read_repo(self, repo: dict[str, Any], user: dict[str, Any] | None) -> bool:
         if not repo["is_private"]:
             return True
         return user is not None
 
-    def _highlight_achilles(self) -> bool:
+    def _get_prefs(self) -> dict[str, Any]:
         cookie_header = self.headers.get("Cookie")
         if not cookie_header:
-            return False
+            return normalize_prefs(None)
         cookie = SimpleCookie()
         try:
             cookie.load(cookie_header)
         except Exception:
-            return False
-        morsel = cookie.get(HIGHLIGHT_COOKIE_NAME)
-        return bool(morsel and morsel.value == "1")
+            return normalize_prefs(None)
+        raw: dict[str, Any] = {}
+        prefs_morsel = cookie.get(PREFS_COOKIE_NAME)
+        if prefs_morsel and prefs_morsel.value:
+            try:
+                decoded = json.loads(unquote(prefs_morsel.value))
+                if isinstance(decoded, dict):
+                    raw.update(decoded)
+            except Exception:
+                pass
+        hl_morsel = cookie.get(HIGHLIGHT_COOKIE_NAME)
+        if hl_morsel is not None and PREFS_COOKIE_NAME not in cookie:
+            raw["highlight_achilles"] = hl_morsel.value == "1"
+        elif hl_morsel is not None and "highlight_achilles" not in raw:
+            raw["highlight_achilles"] = hl_morsel.value == "1"
+        return normalize_prefs(raw)
+
+    def _enrich_repos(self, repos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        stars_map = self.db.star_counts_map()
+        for r in repos:
+            r["languages"] = self.app.repo_languages(r)
+            r["star_count"] = stars_map.get(int(r["id"]), 0)
+        return repos
 
     # ---- HTTP Methods ----
 
@@ -261,14 +355,30 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/api/orgs":
+            user = get_current_user(self.db, self.headers)
+            orgs = self.db.list_orgs(include_private_counts=user is not None)
+            self._send_json({"orgs": orgs})
+            return
+
+        if path == "/api/search":
+            user = get_current_user(self.db, self.headers)
+            q = (qs.get("q") or [""])[0].strip()
+            repos = self.db.list_repos(include_private=user is not None, query=q) if q else []
+            code = self.app.search_code_across_repos(q, include_private=user is not None) if q else []
+            self._send_json({"query": q, "repos": repos, "code": code})
+            return
+
         if path == "/api/repos":
             user = get_current_user(self.db, self.headers)
             q = (qs.get("q") or [""])[0]
             repos = self.db.list_repos(include_private=user is not None, query=q)
+            stars_map = self.db.star_counts_map()
             enriched = []
             for r in repos:
                 item = dict(r)
                 item["languages"] = self.app.repo_languages(r)
+                item["star_count"] = stars_map.get(int(r["id"]), 0)
                 item["clone_url"] = f"{self._external_base_url()}/{r['owner']}/{r['name']}.git"
                 enriched.append(item)
             self._send_json({"repos": enriched})
@@ -307,39 +417,116 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
         # 3. Core Web UI routes
         user = get_current_user(self.db, self.headers)
-        highlight_achilles = self._highlight_achilles()
+        prefs = self._get_prefs()
+        highlight_achilles = bool(prefs["highlight_achilles"])
 
         if path == "/":
             q = (qs.get("q") or [""])[0].strip()
-            repos = self.db.list_repos(include_private=user is not None, query=q)
-            for r in repos:
-                r["languages"] = self.app.repo_languages(r)
-            orgs = self.db.list_orgs()
-            self._send_html(render_home(repos, orgs, user=user, query=q, highlight_achilles=highlight_achilles))
+            repos = self._enrich_repos(self.db.list_repos(include_private=user is not None, query=q))
+            orgs = self.db.list_orgs(include_private_counts=user is not None)
+            # Current month leader (if any votes exist)
+            month = current_month_str()
+            vote_counts = self.db.get_monthly_vote_counts(month)
+            monthly_leader = None
+            if vote_counts:
+                pub_repos = [r for r in repos if not r["is_private"] and int(r["id"]) in vote_counts]
+                if pub_repos:
+                    pub_repos.sort(key=lambda r: (vote_counts.get(int(r["id"]), 0), int(r.get("star_count") or 0)), reverse=True)
+                    top = dict(pub_repos[0])
+                    top["votes"] = vote_counts[int(top["id"])]
+                    monthly_leader = top
+            self._send_html(
+                render_home(
+                    repos,
+                    orgs,
+                    user=user,
+                    query=q,
+                    highlight_achilles=highlight_achilles,
+                    prefs=prefs,
+                    monthly_leader=monthly_leader,
+                )
+            )
+            return
+
+        if path == "/search":
+            q = (qs.get("q") or [""])[0].strip()
+            repos = self._enrich_repos(self.db.list_repos(include_private=user is not None, query=q)) if q else []
+            code_matches = self.app.search_code_across_repos(q, include_private=user is not None) if q else []
+            self._send_html(
+                render_search_page(
+                    q,
+                    repos,
+                    code_matches,
+                    user=user,
+                    highlight_achilles=highlight_achilles,
+                    prefs=prefs,
+                )
+            )
+            return
+
+        if path == "/monthly":
+            month = current_month_str()
+            pub_repos = self._enrich_repos(self.db.list_repos(include_private=False))
+            vote_counts = self.db.get_monthly_vote_counts(month)
+            total_votes = sum(vote_counts.values())
+            for r in pub_repos:
+                r["votes"] = vote_counts.get(int(r["id"]), 0)
+            pub_repos.sort(
+                key=lambda r: (int(r["votes"]), int(r.get("star_count") or 0), int(r.get("fork_count") or 0)),
+                reverse=True,
+            )
+            user_vote = self.db.get_user_monthly_vote(month, user["id"] if user else None)
+            past_winners = self.db.get_past_monthly_winners(month)
+            flash = (qs.get("flash") or [""])[0]
+            self._send_html(
+                render_monthly_page(
+                    month,
+                    pub_repos,
+                    total_votes,
+                    user_vote,
+                    past_winners,
+                    user=user,
+                    flash=flash,
+                    prefs=prefs,
+                )
+            )
+            return
+
+        if path == "/orgs":
+            orgs = self.db.list_orgs(include_private_counts=user is not None)
+            self._send_html(render_orgs_list(orgs, user=user, prefs=prefs))
+            return
+
+        if path == "/orgs/new":
+            self._send_html(render_new_org_page(user=user, prefs=prefs))
             return
 
         if path == "/settings":
             saved = (qs.get("saved") or [""])[0] == "1"
-            self._send_html(render_settings_page(user=user, highlight_achilles=highlight_achilles, saved=saved))
+            self._send_html(render_settings_page(user=user, highlight_achilles=highlight_achilles, saved=saved, prefs=prefs))
+            return
+
+        if path == "/settings/github":
+            self._render_github_settings(user, prefs, flash=(qs.get("flash") or [""])[0], error=(qs.get("error") or [""])[0])
             return
 
         if path == "/login":
-            self._send_html(render_login_page())
+            self._send_html(render_login_page(prefs=prefs))
             return
 
         if path == "/register":
-            self._send_html(render_register_page())
+            self._send_html(render_register_page(prefs=prefs))
             return
 
         if path == "/new":
             if not user:
                 self._redirect("/login")
                 return
-            self._send_html(render_new_repo_page(self.db.list_orgs(), user))
+            self._send_html(render_new_repo_page(self.db.list_orgs(), user, prefs=prefs))
             return
 
         if path == "/import":
-            self._send_html(render_import_page(self.db.list_orgs(), user))
+            self._send_html(render_import_page(self.db.list_orgs(), user, prefs=prefs))
             return
 
         if path == "/settings/tokens":
@@ -347,14 +534,34 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 self._redirect("/login")
                 return
             tokens = self.db.list_tokens(user["id"])
-            self._send_html(render_tokens_page(user, tokens))
+            self._send_html(render_tokens_page(user, tokens, prefs=prefs))
             return
 
-        # 4. Repository & Owner routes
+        # 4. Organization settings & Owner / Repository routes
         parts = [p for p in path.strip("/").split("/") if p]
         if len(parts) == 1:
-            self._handle_owner_page(parts[0], user, highlight_achilles=highlight_achilles)
+            self._handle_owner_page(
+                parts[0],
+                user,
+                highlight_achilles=highlight_achilles,
+                flash=(qs.get("flash") or [""])[0],
+                prefs=prefs,
+            )
             return
+
+        if len(parts) == 2 and parts[1] == "settings":
+            org = self.db.get_org(parts[0])
+            if org and not self.db.get_repo(parts[0], "settings"):
+                self._send_html(
+                    render_org_settings_page(
+                        org,
+                        user=user,
+                        flash=(qs.get("flash") or [""])[0],
+                        error=(qs.get("error") or [""])[0],
+                        prefs=prefs,
+                    )
+                )
+                return
 
         if len(parts) >= 2:
             owner, repo_name = parts[0], parts[1]
@@ -367,10 +574,42 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if not self._can_read_repo(repo, user):
                 self._send_401_basic("Private repository")
                 return
-            self._handle_repo_get(repo, parts[2:], qs, user, highlight_achilles=highlight_achilles)
+            self._handle_repo_get(repo, parts[2:], qs, user, highlight_achilles=highlight_achilles, prefs=prefs)
             return
 
         self._send_404()
+
+    def _render_github_settings(
+        self,
+        user: dict[str, Any] | None,
+        prefs: dict[str, Any],
+        flash: str = "",
+        error: str = "",
+        token_user: str = "",
+    ) -> None:
+        tok = resolve_github_token(self.db)
+        src = token_source_label(self.db)
+        wh_secret = self.db.get_setting("github_webhook_secret", "")
+        interval = self.db.get_setting("sync_interval_minutes", "5")
+        webhook_url = f"{self._external_base_url()}/api/webhooks/github"
+        orgs = self.db.list_orgs()
+        synced_count = len(self.db.list_synced_repos())
+        self._send_html(
+            render_github_settings_page(
+                user,
+                token_configured=bool(tok),
+                token_source=src,
+                token_user=token_user,
+                webhook_secret_set=bool(wh_secret),
+                sync_interval=interval,
+                webhook_url=webhook_url,
+                orgs=orgs,
+                synced_count=synced_count,
+                flash=flash,
+                error=error,
+                prefs=prefs,
+            )
+        )
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
@@ -383,6 +622,73 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         # 2. JSON API POST routes
+        if path == "/api/render-markdown":
+            raw_body = self._read_body().decode("utf-8", errors="replace")
+            md_text = ""
+            try:
+                payload = json.loads(raw_body)
+                if isinstance(payload, dict):
+                    md_text = str(payload.get("markdown") or "")
+            except Exception:
+                md_text = raw_body
+            self._send_json({"html": render_markdown(md_text)})
+            return
+
+        if path == "/api/webhooks/github":
+            raw_body = self._read_body()
+            secret = self.db.get_setting("github_webhook_secret", "").strip()
+            sig_hdr = self.headers.get("X-Hub-Signature-256", "")
+            if secret and not verify_github_webhook_signature(raw_body, sig_hdr, secret):
+                self._send_json({"error": "Invalid webhook signature"}, status=403)
+                return
+            try:
+                payload = json.loads(raw_body.decode("utf-8", errors="replace")) if raw_body else {}
+            except Exception:
+                self._send_json({"error": "Invalid JSON payload"}, status=400)
+                return
+            repo_obj = payload.get("repository") if isinstance(payload, dict) else {}
+            if not isinstance(repo_obj, dict):
+                repo_obj = {}
+            full_name = str(repo_obj.get("full_name") or "")
+            clone_url = str(repo_obj.get("clone_url") or "")
+            matches = self.db.find_repos_by_github(full_name=full_name, clone_url=clone_url)
+            synced = []
+            for r in matches:
+                res = sync_repo_pull(self.db, self.app.data_dir, r["owner"], r["name"])
+                synced.append(res)
+            self._send_json({"ok": True, "matched": len(matches), "synced": synced})
+            return
+
+        m_api_org_sync = re.match(r"^/api/orgs/([^/]+)/sync$", path)
+        if m_api_org_sync:
+            org_name = m_api_org_sync.group(1)
+            raw_body = self._read_body().decode("utf-8", errors="replace").strip()
+            mode = "bidirectional"
+            if raw_body:
+                try:
+                    data = json.loads(raw_body)
+                    if isinstance(data, dict) and data.get("sync_mode") in ("off", "pull", "bidirectional"):
+                        mode = data["sync_mode"]
+                except Exception:
+                    pass
+            res = sync_github_org(self.db, self.app.data_dir, org_name, sync_mode=mode)
+            self._send_json(res, status=200 if res.get("ok") else 400)
+            return
+
+        m_api_repo_sync = re.match(r"^/api/repos/([^/]+)/([^/]+)/sync$", path)
+        if m_api_repo_sync:
+            owner, name = m_api_repo_sync.group(1), m_api_repo_sync.group(2)
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if repo.get("sync_mode") == "bidirectional":
+                res = sync_repo_bidirectional(self.db, self.app.data_dir, repo["owner"], repo["name"])
+            else:
+                res = sync_repo_pull(self.db, self.app.data_dir, repo["owner"], repo["name"])
+            self._send_json(res, status=200 if res.get("ok") else 400)
+            return
+
         if path == "/api/repos":
             user = get_current_user(self.db, self.headers)
             if not user:
@@ -460,6 +766,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         user = get_current_user(self.db, self.headers)
+        prefs = self._get_prefs()
 
         # 3. Auth routes
         if path == "/login":
@@ -468,7 +775,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             password = form.get("password", "")
             u = self.db.get_user_by_username(username)
             if not u or not verify_password(password, u["password_hash"]):
-                self._send_html(render_login_page("Invalid username or password."), status=401)
+                self._send_html(render_login_page("Invalid username or password.", prefs=prefs), status=401)
                 return
             sess = create_user_session(self.db, u["id"])
             self._redirect("/", [("Set-Cookie", f"{SESSION_COOKIE_NAME}={sess}; Path=/; HttpOnly; SameSite=Lax")])
@@ -482,13 +789,13 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             try:
                 username = validate_slug(username, "username")
             except ValueError as exc:
-                self._send_html(render_register_page(str(exc)), status=400)
+                self._send_html(render_register_page(str(exc), prefs=prefs), status=400)
                 return
             if len(password) < 4:
-                self._send_html(render_register_page("Password must be at least 4 characters."), status=400)
+                self._send_html(render_register_page("Password must be at least 4 characters.", prefs=prefs), status=400)
                 return
             if self.db.get_user_by_username(username) or self.db.get_org(username):
-                self._send_html(render_register_page("Username is already taken."), status=409)
+                self._send_html(render_register_page("Username is already taken.", prefs=prefs), status=409)
                 return
             is_admin = self.db.count_users() == 0
             u = self.db.create_user(username, hash_password(password), email=email, is_admin=is_admin)
@@ -503,13 +810,88 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._redirect("/", [("Set-Cookie", f"{SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly")])
             return
 
+        # 4. Monthly voting
+        if path == "/monthly/vote":
+            if not user:
+                self._redirect("/login")
+                return
+            form = self._parse_form()
+            repo_id_s = form.get("repo_id", "").strip()
+            if not repo_id_s.isdigit():
+                self._redirect("/monthly")
+                return
+            repo_id = int(repo_id_s)
+            month = current_month_str()
+            self.db.cast_monthly_vote(month, user["id"], repo_id)
+            self._redirect("/monthly?flash=" + quote("Your vote has been recorded."))
+            return
+
+        # 5. Settings routes
         if path == "/settings":
             form = self._parse_form()
-            hl_val = "1" if form.get("highlight_achilles") == "1" else "0"
+            new_prefs = normalize_prefs(
+                {
+                    "theme": form.get("theme", prefs["theme"]),
+                    "code_font_size": form.get("code_font_size", prefs["code_font_size"]),
+                    "tab_width": form.get("tab_width", prefs["tab_width"]),
+                    "wrap_lines": form.get("wrap_lines") == "1",
+                    "show_line_numbers": form.get("show_line_numbers") == "1" if "theme" in form or "show_line_numbers" in form else prefs["show_line_numbers"],
+                    "compact_mode": form.get("compact_mode") == "1",
+                    "highlight_achilles": form.get("highlight_achilles") == "1",
+                    "readme_mode": form.get("readme_mode", prefs["readme_mode"]),
+                }
+            )
+            hl_val = "1" if new_prefs["highlight_achilles"] else "0"
+            prefs_cookie_val = quote(json.dumps(new_prefs, separators=(",", ":")))
             self._redirect(
                 "/settings?saved=1",
-                [("Set-Cookie", f"{HIGHLIGHT_COOKIE_NAME}={hl_val}; Path=/; Max-Age=31536000; SameSite=Lax")],
+                [
+                    ("Set-Cookie", f"{PREFS_COOKIE_NAME}={prefs_cookie_val}; Path=/; Max-Age=31536000; SameSite=Lax"),
+                    ("Set-Cookie", f"{HIGHLIGHT_COOKIE_NAME}={hl_val}; Path=/; Max-Age=31536000; SameSite=Lax"),
+                ],
             )
+            return
+
+        if path == "/settings/github":
+            form = self._parse_form()
+            if form.get("clear_github_token") == "1":
+                self.db.delete_setting("github_token")
+            elif form.get("github_token", "").strip():
+                self.db.set_setting("github_token", form["github_token"].strip())
+
+            if form.get("clear_webhook_secret") == "1":
+                self.db.delete_setting("github_webhook_secret")
+            elif form.get("github_webhook_secret", "").strip():
+                self.db.set_setting("github_webhook_secret", form["github_webhook_secret"].strip())
+
+            interval_raw = form.get("sync_interval_minutes", "").strip()
+            if interval_raw:
+                try:
+                    iv = max(0, int(interval_raw))
+                    self.db.set_setting("sync_interval_minutes", str(iv))
+                except ValueError:
+                    pass
+
+            if form.get("test_token") == "1":
+                tok = resolve_github_token(self.db)
+                who = github_whoami(tok)
+                if who.get("ok"):
+                    self._render_github_settings(user, prefs, flash=f"Connected to GitHub as @{who['login']}.", token_user=who["login"])
+                else:
+                    self._render_github_settings(user, prefs, error=who.get("error", "Token check failed."))
+                return
+
+            self._redirect("/settings/github?flash=" + quote("GitHub sync settings saved."))
+            return
+
+        if path == "/settings/github/sync-all":
+            res = sync_all_repos(self.db, self.app.data_dir)
+            if res.get("ok"):
+                msg = f"Synced {res['count']} repository(s)."
+                self._redirect("/settings/github?flash=" + quote(msg))
+            else:
+                err = "; ".join(res.get("errors") or ["Sync failed"])[:240]
+                self._redirect("/settings/github?error=" + quote(err))
             return
 
         if path == "/settings/tokens":
@@ -521,7 +903,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             raw, tok_hash, prefix = generate_pat()
             self.db.create_token(user["id"], label, tok_hash, prefix)
             tokens = self.db.list_tokens(user["id"])
-            self._send_html(render_tokens_page(user, tokens, newly_created=raw))
+            self._send_html(render_tokens_page(user, tokens, newly_created=raw, prefs=prefs))
             return
 
         m_del_tok = re.match(r"^/settings/tokens/(\d+)/delete$", path)
@@ -531,6 +913,33 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 return
             self.db.delete_token(user["id"], int(m_del_tok.group(1)))
             self._redirect("/settings/tokens")
+            return
+
+        # 6. Organization POST routes
+        if path == "/orgs/new":
+            form = self._parse_form()
+            name = form.get("name", "").strip()
+            display_name = form.get("display_name", "").strip()
+            description = form.get("description", "").strip()
+            website = form.get("website", "").strip()
+            github_org = form.get("github_org", "").strip()
+            sync_mode = form.get("sync_mode", "off").strip()
+            try:
+                name = validate_slug(name, "organization name")
+                if self.db.get_org(name) or self.db.get_user_by_username(name):
+                    raise ValueError(f"Account or organization '{name}' already exists.")
+                self.db.create_org(
+                    name,
+                    display_name=display_name or name,
+                    description=description,
+                    website=website,
+                    github_org=github_org,
+                    sync_mode=sync_mode,
+                )
+            except Exception as exc:
+                self._send_html(render_new_org_page(user, error=str(exc), prefs=prefs), status=400)
+                return
+            self._redirect(f"/{quote(name)}")
             return
 
         if path == "/new":
@@ -550,7 +959,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 create_bare_repo(self.app.data_dir, owner, name)
                 self.db.create_repo(owner, name, description=description, is_private=is_private)
             except Exception as exc:
-                self._send_html(render_new_repo_page(self.db.list_orgs(), user, error=str(exc)), status=400)
+                self._send_html(render_new_repo_page(self.db.list_orgs(), user, error=str(exc), prefs=prefs), status=400)
                 return
             self._redirect(f"/{quote(owner)}/{quote(name)}")
             return
@@ -569,13 +978,40 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 _, default_branch = import_from_url(self.app.data_dir, owner, name, url)
                 self.db.create_repo(owner, name, description=description, default_branch=default_branch)
             except Exception as exc:
-                self._send_html(render_import_page(self.db.list_orgs(), user, error=str(exc)), status=400)
+                self._send_html(render_import_page(self.db.list_orgs(), user, error=str(exc), prefs=prefs), status=400)
                 return
             self._redirect(f"/{quote(owner)}/{quote(name)}")
             return
 
-        # 4. Repo POST routes (issues, comments, PRs, merge)
+        # 7. Org settings/sync and Repo POST routes
         parts = [p for p in path.strip("/").split("/") if p]
+        if len(parts) == 2 and parts[1] in ("settings", "sync"):
+            org = self.db.get_org(parts[0])
+            if org and not self.db.get_repo(parts[0], parts[1]):
+                form = self._parse_form()
+                if parts[1] == "settings":
+                    self.db.update_org(
+                        org["name"],
+                        display_name=form.get("display_name", org["display_name"]).strip() or org["name"],
+                        description=form.get("description", "").strip(),
+                        website=form.get("website", "").strip(),
+                        github_org=form.get("github_org", "").strip(),
+                        sync_mode=form.get("sync_mode", "off").strip(),
+                    )
+                    self._redirect(f"/{quote(org['name'])}/settings?flash=" + quote("Organization settings saved."))
+                    return
+                if parts[1] == "sync":
+                    mode = org.get("sync_mode") if org.get("sync_mode") in ("pull", "bidirectional") else "bidirectional"
+                    res = sync_github_org(self.db, self.app.data_dir, org["name"], sync_mode=mode)
+                    ret = form.get("return_to", "").strip() or f"/{quote(org['name'])}"
+                    if res.get("ok"):
+                        msg = f"Synced {res.get('total', 0)} repos from GitHub ({res.get('created', 0)} created, {res.get('updated', 0)} updated)."
+                        self._redirect(f"{ret}?flash=" + quote(msg))
+                    else:
+                        err = res.get("error") or "; ".join(res.get("errors") or ["Sync failed"])
+                        self._redirect(f"{ret}?error=" + quote(err[:240]))
+                    return
+
         if len(parts) >= 3:
             owner, repo_name = parts[0], parts[1]
             repo = self.db.get_repo(owner, repo_name)
@@ -585,7 +1021,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if not user:
                 self._redirect("/login")
                 return
-            self._handle_repo_post(repo, parts[2:], user)
+            self._handle_repo_post(repo, parts[2:], user, prefs=prefs)
             return
 
         self._send_404()
@@ -617,7 +1053,6 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 return
 
         body = self._read_body() if self.command == "POST" else b""
-        # Use canonical owner/name from DB so disk lookup matches case-insensitively
         path_info = f"/{repo['owner']}/{repo['name']}.git/{subpath}"
         status, headers, resp_body = run_git_http_backend(
             self.app.data_dir,
@@ -629,12 +1064,15 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             remote_user=auth_user["username"] if auth_user else "",
         )
 
-        # After a push, sync default branch if repo was previously empty
+        # After a push, sync default branch and trigger bidirectional push-back if configured
         if is_write and status == 200:
             rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
             detected = get_default_branch(rpath)
             if detected and detected != repo["default_branch"]:
                 self.db.update_repo_default_branch(repo["id"], detected)
+            if subpath == "git-receive-pack":
+                latest_repo = self.db.get_repo(repo["owner"], repo["name"]) or repo
+                self.app.trigger_bidirectional_push_async(latest_repo)
 
         self.send_response(status)
         has_cl = False
@@ -649,7 +1087,14 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(resp_body)
 
-    def _handle_owner_page(self, owner: str, user: dict[str, Any] | None, highlight_achilles: bool = False) -> None:
+    def _handle_owner_page(
+        self,
+        owner: str,
+        user: dict[str, Any] | None,
+        highlight_achilles: bool = False,
+        flash: str = "",
+        prefs: dict[str, Any] | None = None,
+    ) -> None:
         org = self.db.get_org(owner)
         acct = self.db.get_user_by_username(owner)
         if not org and not acct:
@@ -657,9 +1102,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
         canonical = org["name"] if org else acct["username"]
         desc = org["description"] if org else acct["bio"]
-        repos = self.db.list_repos(owner=canonical, include_private=user is not None)
-        for r in repos:
-            r["languages"] = self.app.repo_languages(r)
+        repos = self._enrich_repos(self.db.list_repos(owner=canonical, include_private=user is not None))
         self._send_html(
             render_owner_profile(
                 canonical,
@@ -668,6 +1111,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 repos=repos,
                 user=user,
                 highlight_achilles=highlight_achilles,
+                org_data=org,
+                flash=flash,
+                prefs=prefs,
             )
         )
 
@@ -678,6 +1124,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         qs: dict[str, list[str]],
         user: dict[str, Any] | None,
         highlight_achilles: bool = False,
+        prefs: dict[str, Any] | None = None,
     ) -> None:
         rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
         empty = is_empty_repo(rpath)
@@ -686,6 +1133,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         default_ref = get_default_branch(rpath) if not empty else repo["default_branch"]
         issue_count = len(self.db.list_issues(repo["id"], state="open"))
         pr_count = len(self.db.list_prs(repo["id"], state="open"))
+        tag_count = len(tags)
+        star_count = self.db.count_stars(repo["id"])
+        is_starred = self.db.is_starred(user["id"] if user else None, repo["id"])
         clone_url = f"{self._external_base_url()}/{repo['owner']}/{repo['name']}.git"
 
         # Root repo view: /<owner>/<repo>
@@ -713,11 +1163,133 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     pr_count=pr_count,
                     user=user,
                     highlight_achilles=highlight_achilles,
+                    star_count=star_count,
+                    is_starred=is_starred,
+                    prefs=prefs,
                 )
             )
             return
 
         section = rest[0]
+
+        if section == "archive" and len(rest) >= 2:
+            raw_target = "/".join(rest[1:])
+            if raw_target.endswith(".tar.gz"):
+                fmt = "tar.gz"
+                ref = raw_target[:-7]
+                ctype = "application/gzip"
+                ext = "tar.gz"
+            elif raw_target.endswith(".zip"):
+                fmt = "zip"
+                ref = raw_target[:-4]
+                ctype = "application/zip"
+                ext = "zip"
+            else:
+                self._send_404("Unsupported archive format. Use .tar.gz or .zip.")
+                return
+            safe_ref = re.sub(r"[^A-Za-z0-9._-]+", "-", ref).strip("-") or "archive"
+            prefix = f"{repo['name']}-{safe_ref}"
+            data = archive_repo(rpath, ref, fmt=fmt, prefix=prefix)
+            if data is None:
+                self._send_404(f"Ref '{ref}' not found for archive.")
+                return
+            self._send_bytes(
+                200,
+                data,
+                ctype,
+                [("Content-Disposition", f'attachment; filename="{prefix}.{ext}"')],
+            )
+            return
+
+        if section == "releases":
+            detailed_tags = [] if empty else list_tags_detailed(rpath)
+            self._send_html(
+                render_releases_page(
+                    repo,
+                    detailed_tags,
+                    default_ref,
+                    issue_count,
+                    pr_count,
+                    star_count,
+                    is_starred,
+                    user,
+                    prefs=prefs,
+                )
+            )
+            return
+
+        if section == "settings":
+            flash = (qs.get("flash") or [""])[0]
+            error = (qs.get("error") or [""])[0]
+            self._send_html(
+                render_repo_settings_page(
+                    repo,
+                    branches,
+                    default_ref,
+                    issue_count,
+                    pr_count,
+                    tag_count,
+                    star_count,
+                    is_starred,
+                    user,
+                    flash=flash,
+                    error=error,
+                    prefs=prefs,
+                )
+            )
+            return
+
+        if section == "new-file":
+            ref = rest[1] if len(rest) >= 2 else default_ref
+            force_md = (qs.get("md") or [""])[0] == "1"
+            default_path = "README.md" if force_md else ""
+            self._send_html(
+                render_file_editor_page(
+                    repo,
+                    ref,
+                    default_path,
+                    "",
+                    is_new=True,
+                    issue_count=issue_count,
+                    pr_count=pr_count,
+                    tag_count=tag_count,
+                    star_count=star_count,
+                    is_starred=is_starred,
+                    user=user,
+                    prefs=prefs,
+                    force_md=force_md,
+                )
+            )
+            return
+
+        if section == "edit" and len(rest) >= 3:
+            ref = rest[1]
+            filepath = "/".join(rest[2:])
+            raw = read_blob(rpath, ref, filepath)
+            if raw is None:
+                self._send_404(f"File '{filepath}' not found at '{ref}'.")
+                return
+            if b"\x00" in raw[:4096]:
+                self._send_404("Binary files cannot be edited in the browser.")
+                return
+            text = raw.decode("utf-8", errors="replace")
+            self._send_html(
+                render_file_editor_page(
+                    repo,
+                    ref,
+                    filepath,
+                    text,
+                    is_new=False,
+                    issue_count=issue_count,
+                    pr_count=pr_count,
+                    tag_count=tag_count,
+                    star_count=star_count,
+                    is_starred=is_starred,
+                    user=user,
+                    prefs=prefs,
+                )
+            )
+            return
 
         if section == "tree" and len(rest) >= 2:
             ref = rest[1]
@@ -748,6 +1320,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     pr_count=pr_count,
                     user=user,
                     highlight_achilles=highlight_achilles,
+                    star_count=star_count,
+                    is_starred=is_starred,
+                    prefs=prefs,
                 )
             )
             return
@@ -782,6 +1357,10 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     pr_count=pr_count,
                     user=user,
                     highlight_achilles=highlight_achilles,
+                    tag_count=tag_count,
+                    star_count=star_count,
+                    is_starred=is_starred,
+                    prefs=prefs,
                 )
             )
             return
@@ -844,9 +1423,119 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
         self._send_404()
 
-    def _handle_repo_post(self, repo: dict[str, Any], rest: list[str], user: dict[str, Any]) -> None:
+    def _handle_repo_post(
+        self,
+        repo: dict[str, Any],
+        rest: list[str],
+        user: dict[str, Any],
+        prefs: dict[str, Any] | None = None,
+    ) -> None:
         base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
         form = self._parse_form()
+
+        if rest == ["star"]:
+            self.db.toggle_star(user["id"], repo["id"])
+            referer = self.headers.get("Referer", "")
+            target = referer if referer.startswith(self._external_base_url()) else base
+            self._redirect(target)
+            return
+
+        if rest == ["fork"]:
+            dst_owner = form.get("owner", "").strip() or user["username"]
+            dst_name = repo["name"]
+            # Avoid collision if user already has a repo with the same name
+            if self.db.get_repo(dst_owner, dst_name):
+                suffix = 1
+                while self.db.get_repo(dst_owner, f"{dst_name}-fork-{suffix}"):
+                    suffix += 1
+                dst_name = f"{dst_name}-fork-{suffix}"
+            try:
+                _, def_br = fork_bare_repo(self.app.data_dir, repo["owner"], repo["name"], dst_owner, dst_name)
+                self.db.create_repo(
+                    dst_owner,
+                    dst_name,
+                    description=repo.get("description") or "",
+                    is_private=bool(repo["is_private"]),
+                    default_branch=def_br,
+                    forked_from=f"{repo['owner']}/{repo['name']}",
+                )
+                self.db.increment_fork_count(repo["id"])
+            except Exception as exc:
+                self._redirect(f"{base}?error=" + quote(str(exc)))
+                return
+            self._redirect(f"/{quote(dst_owner)}/{quote(dst_name)}")
+            return
+
+        if rest == ["settings"]:
+            desc = form.get("description", "").strip()
+            is_private = form.get("visibility", "public") == "private"
+            def_br = form.get("default_branch", repo["default_branch"]).strip() or repo["default_branch"]
+            gh_url = form.get("github_url", "").strip()
+            sync_mode = form.get("sync_mode", "off").strip()
+            if sync_mode not in ("off", "pull", "bidirectional"):
+                sync_mode = "off"
+            self.db.update_repo(
+                repo["id"],
+                description=desc,
+                is_private=is_private,
+                default_branch=def_br,
+                github_url=gh_url,
+                sync_mode=sync_mode,
+            )
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            if def_br in list_branches(rpath):
+                set_default_branch(rpath, def_br)
+            self._redirect(f"{base}/settings?flash=" + quote("Repository settings saved."))
+            return
+
+        if rest == ["sync"]:
+            if repo.get("sync_mode") == "bidirectional":
+                res = sync_repo_bidirectional(self.db, self.app.data_dir, repo["owner"], repo["name"])
+            else:
+                res = sync_repo_pull(self.db, self.app.data_dir, repo["owner"], repo["name"])
+            if res.get("ok"):
+                self._redirect(f"{base}/settings?flash=" + quote(f"Sync succeeded ({res.get('action', 'sync')})."))
+            else:
+                self._redirect(f"{base}/settings?error=" + quote(res.get("error", "Sync failed.")[:240]))
+            return
+
+        if rest == ["delete"]:
+            confirm = form.get("confirm_name", "").strip()
+            if confirm != repo["name"]:
+                self._redirect(f"{base}/settings?error=" + quote("Confirmation name did not match repository name."))
+                return
+            delete_bare_repo(self.app.data_dir, repo["owner"], repo["name"])
+            self.db.delete_repo(repo["id"])
+            self._redirect("/")
+            return
+
+        if len(rest) == 2 and rest[0] == "commit-file":
+            ref = rest[1]
+            filepath = form.get("filepath", "").strip()
+            content = form.get("content", "")
+            message = form.get("message", "").strip()
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            try:
+                clean_path = sanitize_repo_filepath(filepath)
+            except ValueError as exc:
+                self._redirect(f"{base}/new-file/{quote(ref, safe='')}?error=" + quote(str(exc)))
+                return
+            ok, res_msg = commit_file_to_bare_repo(
+                rpath,
+                ref,
+                clean_path,
+                content.encode("utf-8"),
+                message or f"Update {clean_path}",
+                author_name=user["username"],
+                author_email=user["email"] or f"{user['username']}@achilleshub.local",
+            )
+            if not ok:
+                self._redirect(f"{base}/settings?error=" + quote(res_msg[:240]))
+                return
+            latest_repo = self.db.get_repo(repo["owner"], repo["name"]) or repo
+            self.app.trigger_bidirectional_push_async(latest_repo)
+            self._redirect(f"{base}/blob/{quote(ref, safe='')}/{quote(clean_path, safe='/')}")
+            return
 
         if rest == ["issues"]:
             title = form.get("title", "").strip()
@@ -902,6 +1591,8 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             if ok:
                 self.db.set_pr_state(pr["id"], "merged")
+                latest_repo = self.db.get_repo(repo["owner"], repo["name"]) or repo
+                self.app.trigger_bidirectional_push_async(latest_repo)
             self._redirect(f"{base}/pulls/{pr['number']}?flash={quote(msg)}")
             return
 
@@ -910,6 +1601,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
 def serve(host: str = "0.0.0.0", port: int = 3000, data_dir: str = "./data") -> None:
     httpd = AchillesHubServer((host, port), data_dir=data_dir)
+    httpd.scheduler.start()
     print(f"AchillesHub v{__version__} listening on http://{host}:{port}")
     print(f"Data directory: {os.path.abspath(data_dir)}")
     try:
@@ -917,4 +1609,5 @@ def serve(host: str = "0.0.0.0", port: int = 3000, data_dir: str = "./data") -> 
     except KeyboardInterrupt:
         print("\nShutting down AchillesHub…")
     finally:
+        httpd.scheduler.stop()
         httpd.server_close()

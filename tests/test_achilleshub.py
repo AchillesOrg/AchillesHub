@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import contextlib
 import curses
+import hashlib
+import hmac
 import io
 import json
 import os
 import stat
 import subprocess
+import tarfile
 import tempfile
 import threading
+import time
+import zipfile
 from typing import Any
 import unittest
 import urllib.error
@@ -19,7 +24,8 @@ import urllib.request
 
 from achilleshub import ah_cli
 from achilleshub.auth import generate_pat, hash_password
-from achilleshub.git_ops import create_bare_repo
+from achilleshub.git_ops import create_bare_repo, read_blob, repo_disk_path
+from achilleshub.github_sync import sync_repo_bidirectional, sync_repo_pull
 from achilleshub.languages import (
     compute_language_stats,
     detect_language,
@@ -485,6 +491,370 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         rc, out, err = self._run_ah(["issue", "list", "AchillesOrg/AUPL"], cfg_path)
         self.assertEqual(rc, 0, err)
         self.assertIn("CLI issue test", out)
+
+        # 8. ah org list & ah search
+        rc, out, err = self._run_ah(["org", "list"], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("AchillesOrg", out)
+        self.assertIn("kilnorg", out)
+
+        rc, out, err = self._run_ah(["search", "parse_node"], cfg_path)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("compiler/auplc.aupl", out)
+
+    def _auth_header(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.pat}"}
+
+    def test_orgs_seeded_and_crud(self) -> None:
+        st, _, orgs_html = self._http("/orgs")
+        self.assertEqual(st, 200)
+        self.assertIn("AchillesOrg", orgs_html)
+        self.assertIn("kilnorg", orgs_html)
+
+        st, _, kiln_html = self._http("/kilnorg")
+        self.assertEqual(st, 200)
+        self.assertIn("Kiln GNU/Linux", kiln_html)
+        self.assertIn("Sync from GitHub", kiln_html)
+
+        # Create a new org
+        st, hdrs, _ = self._http(
+            "/orgs/new",
+            method="POST",
+            data=urllib.parse.urlencode(
+                {
+                    "name": "glaze-lab",
+                    "display_name": "Glaze Lab",
+                    "description": "Desktop experiments",
+                    "website": "https://glaze.example.org",
+                    "github_org": "glaze-lab",
+                    "sync_mode": "pull",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(hdrs.get("Location"), "/glaze-lab")
+        org = self.server.app.db.get_org("glaze-lab")
+        self.assertIsNotNone(org)
+        self.assertEqual(org["github_org"], "glaze-lab")
+
+    def test_expanded_settings_and_secret_safety(self) -> None:
+        # POST expanded preferences
+        form_data = urllib.parse.urlencode(
+            {
+                "theme": "light",
+                "code_font_size": "15",
+                "tab_width": "2",
+                "wrap_lines": "1",
+                "show_line_numbers": "0",
+                "compact_mode": "1",
+                "readme_mode": "raw",
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/settings",
+            data=form_data,
+            method="POST",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+
+        class _NoRedir(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedir())
+        try:
+            opener.open(req, timeout=10)
+            self.fail("Expected 303 redirect")
+        except urllib.error.HTTPError as e:
+            with e:
+                self.assertEqual(e.code, 303)
+                cookies = e.headers.get_all("Set-Cookie") or []
+        prefs_cookie = next((c for c in cookies if c.startswith("ach_prefs=")), "")
+        self.assertTrue(prefs_cookie, f"Missing ach_prefs cookie in {cookies}")
+        cookie_pair = prefs_cookie.split(";", 1)[0]
+
+        st, _, html_light = self._http("/", headers={"Cookie": cookie_pair})
+        self.assertEqual(st, 200)
+        self.assertIn('data-theme="light"', html_light)
+        self.assertIn("--code-font-size:15px;--tab-size:2;", html_light)
+        self.assertIn("wrap-lines", html_light)
+        self.assertIn("hide-line-numbers", html_light)
+        self.assertIn("compact-mode", html_light)
+        self.assertNotIn('<span class="ach-badge">Achilles</span>', html_light)
+
+        # Save GitHub token & webhook secret and ensure neither ever appears in HTML
+        secret_tok = "ghp_super_secret_token_value_12345"
+        secret_wh = "whsec_super_secret_98765"
+        st, _, _ = self._http(
+            "/settings/github",
+            method="POST",
+            data=urllib.parse.urlencode(
+                {
+                    "github_token": secret_tok,
+                    "github_webhook_secret": secret_wh,
+                    "sync_interval_minutes": "10",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        st, _, gh_html = self._http("/settings/github")
+        self.assertEqual(st, 200)
+        self.assertNotIn(secret_tok, gh_html)
+        self.assertNotIn(secret_wh, gh_html)
+        self.assertIn("Configured", gh_html)
+
+    def test_repo_settings_and_delete(self) -> None:
+        create_bare_repo(self.data_dir, "AchillesOrg", "TempRepo")
+        self.server.app.db.create_repo("AchillesOrg", "TempRepo", description="Old desc", is_private=False)
+
+        # Update settings
+        st, _, _ = self._http(
+            "/AchillesOrg/TempRepo/settings",
+            method="POST",
+            data=urllib.parse.urlencode(
+                {
+                    "description": "Updated desc",
+                    "visibility": "private",
+                    "default_branch": "main",
+                    "github_url": "https://github.com/AchillesOrg/TempRepo.git",
+                    "sync_mode": "bidirectional",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        updated = self.server.app.db.get_repo("AchillesOrg", "TempRepo")
+        self.assertEqual(updated["description"], "Updated desc")
+        self.assertEqual(updated["is_private"], 1)
+        self.assertEqual(updated["sync_mode"], "bidirectional")
+
+        # Delete repo
+        st, _, _ = self._http(
+            "/AchillesOrg/TempRepo/delete",
+            method="POST",
+            data=urllib.parse.urlencode({"confirm_name": "TempRepo"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertIsNone(self.server.app.db.get_repo("AchillesOrg", "TempRepo"))
+        self.assertFalse(os.path.isdir(repo_disk_path(self.data_dir, "AchillesOrg", "TempRepo")))
+
+    def test_bidirectional_sync_and_webhook(self) -> None:
+        # 1. Create a local bare "upstream GitHub" repo
+        upstream_bare = os.path.join(self.tmpdir.name, "upstream.git")
+        subprocess.run(["git", "init", "--bare", "-b", "main", upstream_bare], check=True, capture_output=True)
+        upstream_url = f"file://{upstream_bare}"
+
+        # Populate upstream with an initial commit
+        up_work = os.path.join(self.tmpdir.name, "up_work")
+        os.makedirs(up_work)
+        self._git(up_work, "init", "-b", "main")
+        with open(os.path.join(up_work, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Upstream v1\n")
+        self._git(up_work, "add", ".")
+        self._git(up_work, "commit", "-m", "Upstream commit 1")
+        self.assertEqual(self._git(up_work, "push", upstream_url, "main").returncode, 0)
+
+        # Link AchillesHub repo to upstream in bidirectional mode
+        create_bare_repo(self.data_dir, "kilnorg", "SyncDemo")
+        db = self.server.app.db
+        db.create_repo("kilnorg", "SyncDemo", github_url=upstream_url, sync_mode="bidirectional")
+
+        # 2. Pull from upstream into AchillesHub
+        res = sync_repo_pull(db, self.data_dir, "kilnorg", "SyncDemo", token="")
+        self.assertTrue(res["ok"], res)
+        local_rpath = repo_disk_path(self.data_dir, "kilnorg", "SyncDemo")
+        self.assertEqual(read_blob(local_rpath, "main", "README.md"), b"# Upstream v1\n")
+
+        # 3. Push a new commit to AchillesHub over Smart HTTP -> MUST auto-push back to upstream!
+        dev_work = os.path.join(self.tmpdir.name, "dev_work")
+        auth_hub_url = f"http://alice:{self.pat}@127.0.0.1:{self.port}/kilnorg/SyncDemo.git"
+        res_cl = subprocess.run(["git", "clone", auth_hub_url, dev_work], capture_output=True, text=True, env=self._git_env())
+        self.assertEqual(res_cl.returncode, 0, res_cl.stderr)
+        with open(os.path.join(dev_work, "LOCAL.txt"), "w", encoding="utf-8") as f:
+            f.write("pushed from achilleshub\n")
+        self._git(dev_work, "add", ".")
+        self._git(dev_work, "commit", "-m", "Local push-back commit")
+        res_push = self._git(dev_work, "push", "origin", "main")
+        self.assertEqual(res_push.returncode, 0, res_push.stderr)
+
+        # Wait briefly for background push-back thread to finish
+        deadline = time.time() + 5.0
+        pushed_blob = None
+        while time.time() < deadline:
+            pushed_blob = read_blob(upstream_bare, "main", "LOCAL.txt")
+            if pushed_blob is not None:
+                break
+            time.sleep(0.1)
+        self.assertEqual(pushed_blob, b"pushed from achilleshub\n")
+
+        # 4. Webhook HMAC-SHA256 verification triggers pull
+        self._git(up_work, "pull", upstream_url, "main")
+        with open(os.path.join(up_work, "WEBHOOK.txt"), "w", encoding="utf-8") as f:
+            f.write("pulled via webhook\n")
+        self._git(up_work, "add", ".")
+        self._git(up_work, "commit", "-m", "Upstream commit for webhook")
+        self.assertEqual(self._git(up_work, "push", upstream_url, "main").returncode, 0)
+
+        wh_secret = "test-webhook-secret"
+        db.set_setting("github_webhook_secret", wh_secret)
+        payload = json.dumps({"repository": {"full_name": "kilnorg/SyncDemo", "clone_url": upstream_url}}).encode("utf-8")
+
+        # Invalid signature -> 403
+        st_bad, _, _ = self._http(
+            "/api/webhooks/github",
+            method="POST",
+            data=payload,
+            headers={"Content-Type": "application/json", "X-Hub-Signature-256": "sha256=deadbeef"},
+        )
+        self.assertEqual(st_bad, 403)
+
+        # Valid signature -> 200 & pulls WEBHOOK.txt
+        good_sig = "sha256=" + hmac.new(wh_secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+        st_ok, _, body_ok = self._http(
+            "/api/webhooks/github",
+            method="POST",
+            data=payload,
+            headers={"Content-Type": "application/json", "X-Hub-Signature-256": good_sig},
+        )
+        self.assertEqual(st_ok, 200, body_ok)
+        self.assertEqual(read_blob(local_rpath, "main", "WEBHOOK.txt"), b"pulled via webhook\n")
+
+    def test_archives_releases_search_and_md_builder(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # Tag v1.0.0 in AUPL bare repo
+        rpath = repo_disk_path(self.data_dir, "AchillesOrg", "AUPL")
+        subprocess.run(
+            ["git", "--git-dir", rpath, "tag", "-a", "v1.0.0", "-m", "First AUPL release", "main"],
+            check=True,
+            capture_output=True,
+            env=self._git_env(),
+        )
+
+        # Releases page
+        st, _, rel_html = self._http("/AchillesOrg/AUPL/releases")
+        self.assertEqual(st, 200)
+        self.assertIn("v1.0.0", rel_html)
+        self.assertIn(".tar.gz", rel_html)
+        self.assertIn(".zip", rel_html)
+
+        # Archive .tar.gz and .zip
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"{self.base_url}/AchillesOrg/AUPL/archive/v1.0.0.tar.gz", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            tgz_bytes = resp.read()
+        with tarfile.open(fileobj=io.BytesIO(tgz_bytes), mode="r:gz") as tf:
+            names = tf.getnames()
+            self.assertTrue(any(n.endswith("compiler/auplc.aupl") for n in names), names)
+
+        with opener.open(f"{self.base_url}/AchillesOrg/AUPL/archive/main.zip", timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            zip_bytes = resp.read()
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), mode="r") as zf:
+            znames = zf.namelist()
+            self.assertTrue(any(n.endswith("README.md") for n in znames), znames)
+
+        # Code search (web + API)
+        st, _, search_html = self._http("/search?q=parse_node")
+        self.assertEqual(st, 200)
+        self.assertIn("compiler/auplc.aupl", search_html)
+        self.assertIn("#L2", search_html)
+
+        st, _, api_search = self._http("/api/search?q=parse_node")
+        self.assertEqual(st, 200)
+        data = json.loads(api_search)
+        self.assertGreaterEqual(len(data["code"]), 1)
+
+        # Live .md Builder: POST /api/render-markdown
+        st, _, md_resp = self._http(
+            "/api/render-markdown",
+            method="POST",
+            data=json.dumps({"markdown": "# Hello **Builder**\n\n- item 1"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        rendered_html = json.loads(md_resp)["html"]
+        self.assertIn("<strong>Builder</strong>", rendered_html)
+
+        # Edit README.md via web editor commit endpoint
+        st, hdrs, _ = self._http(
+            "/AchillesOrg/AUPL/commit-file/main",
+            method="POST",
+            data=urllib.parse.urlencode(
+                {
+                    "filepath": "README.md",
+                    "content": "# AUPL Updated\n\nEdited in live .md builder.\n",
+                    "message": "Update README via web editor",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(read_blob(rpath, "main", "README.md"), b"# AUPL Updated\n\nEdited in live .md builder.\n")
+
+    def test_stars_forks_monthly_voting_and_nav_cleanup(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # Topbar logged-out: only Sign in (no separate Sign up button), /login has Create an account
+        st, _, home_html = self._http("/")
+        self.assertEqual(st, 200)
+        self.assertIn("app-sidebar", home_html)
+        self.assertIn("Repo of the Month", home_html)
+        self.assertIn("Sign in", home_html)
+        self.assertNotIn(">Sign up<", home_html)
+
+        st, _, login_html = self._http("/login")
+        self.assertEqual(st, 200)
+        self.assertIn("New here?", login_html)
+        self.assertIn("Create an account", login_html)
+
+        # Star toggle
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/star",
+            method="POST",
+            headers=self._auth_header(),
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(self.server.app.db.count_stars(self.aupl_repo["id"]), 1)
+
+        # Fork into alice/AUPL
+        st, hdrs, _ = self._http(
+            "/AchillesOrg/AUPL/fork",
+            method="POST",
+            headers=self._auth_header(),
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(hdrs.get("Location"), "/alice/AUPL")
+        forked = self.server.app.db.get_repo("alice", "AUPL")
+        self.assertIsNotNone(forked)
+        self.assertEqual(forked["forked_from"], "AchillesOrg/AUPL")
+        parent = self.server.app.db.get_repo("AchillesOrg", "AUPL")
+        self.assertEqual(parent["fork_count"], 1)
+
+        # Community-voted Repo of the Month
+        st, _, _ = self._http(
+            "/monthly/vote",
+            method="POST",
+            data=urllib.parse.urlencode({"repo_id": str(self.aupl_repo["id"])}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        st, _, monthly_html = self._http("/monthly", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("Current Leader", monthly_html)
+        self.assertIn("AchillesOrg / AUPL", monthly_html)
+        self.assertIn("Voted", monthly_html)
 
 
 class TestAhTUIAndNonTTY(unittest.TestCase):
