@@ -2894,10 +2894,10 @@ def render_home(
         <section class="about-hero">
           <div>
             <div class="about-mark">{hero_logo}</div>
-            <h1 class="about-title">Git hosting built for <span>real languages.</span></h1>
+            <h1 class="about-title">Self-hosted Git that knows <span>your languages.</span></h1>
             <p class="about-lead">
-              AchillesHub is a fast, self-hosted Git forge over Smart HTTP with accurate language detection,
-              bidirectional GitHub sync, a live Markdown builder, and the <code>ah</code> terminal CLI&mdash;without the bloat.
+              AchillesHub runs Git over Smart HTTP with proper language detection, two-way GitHub sync,
+              a split-pane Markdown editor, and the <code>ah</code> command-line tool.
             </p>
             <div class="about-actions">
               {primary_cta}
@@ -2909,7 +2909,7 @@ def render_home(
           <div class="about-terminal" aria-label="AchillesHub CLI example">
             <div class="about-term-bar">
               <span class="about-term-dots"><i></i><i></i><i></i></span>
-              <span>ah &mdash; hub.mandrusia.tech</span>
+              <span>ah &middot; hub.mandrusia.tech</span>
             </div>
             <div class="about-term-body">
               <div><span class="about-term-prompt">$</span> <span class="about-term-cmd">git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git</span></div>
@@ -2927,32 +2927,32 @@ def render_home(
 
         <section class="about-features" aria-label="Core capabilities">
           <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Native language intelligence</div>
-            <p>Recognizes AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and every mainstream language cleanly&mdash;never mislabeling your compiler as 100% Shell.</p>
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Language detection</div>
+            <p>Counts AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and standard languages by actual file bytes, so your compiler repo stops showing up as 100% Shell.</p>
           </div>
           <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Bidirectional GitHub sync</div>
-            <p>Sign in with GitHub OAuth to mirror your personal repositories and organizations automatically, pushing and pulling refs in both directions.</p>
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Two-way GitHub sync</div>
+            <p>Sign in with GitHub to mirror your repositories and organizations. Pushes made here go back to GitHub, and upstream commits pull in automatically.</p>
           </div>
           <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Live Markdown builder &amp; Explain</div>
-            <p>Edit and preview Markdown files side by side and commit straight to Git, or run deterministic offline explanations on source files right in the browser.</p>
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Markdown editor and Explain</div>
+            <p>Edit Markdown files with a live side-by-side preview and commit straight to the bare repo, or inspect source files with offline explanations in the browser.</p>
           </div>
           <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Fast terminal workflow</div>
-            <p>Use standard <code>git clone</code> and <code>git push</code> over HTTPS, or drive repos, issues, pull requests, and releases from your terminal with <code>ah</code>.</p>
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Built for the terminal</div>
+            <p>Clone and push with plain <code>git</code> over HTTPS, or manage repos, issues, pull requests, and releases from your shell using <code>ah</code>.</p>
           </div>
         </section>
         """
         cta_strip = f"""
         <div class="about-cta-strip">
           <div>
-            <div style="font-size:14px;font-weight:600;color:var(--text);">Host your own repositories and organizations</div>
-            <div style="font-size:12.5px;color:var(--text-secondary);">Sign in with GitHub or create a local account to start pushing over Smart HTTP.</div>
+            <div style="font-size:14px;font-weight:600;color:var(--text);">Host your repositories here</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);">Sign in with GitHub or make a local account to create repos, orgs, and access tokens.</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             {bottom_cta}
-            <a class="btn btn-sm" href="/monthly">Vote: Repo of the Month</a>
+            <a class="btn btn-sm" href="/monthly">Repo of the Month</a>
           </div>
         </div>
         """

@@ -688,7 +688,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if path in ("/about", "/home"):
+        if path == "/home":
+            self._redirect("/about")
+            return
+
+        if path == "/about":
             all_repos = self._enrich_repos(self.db.list_repos(include_private=False))
             month = current_month_str()
             vote_counts = self.db.get_monthly_vote_counts(month)
