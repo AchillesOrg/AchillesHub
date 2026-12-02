@@ -12,12 +12,12 @@ from typing import Any
 
 from .languages import compute_language_stats, parse_dpl_license, should_ignore_path
 
-VALID_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+VALID_NAME_RE = re.compile(r"^[A-Za-z0-9.][A-Za-z0-9._-]{0,99}$")
 
 
 def validate_slug(value: str, label: str = "name") -> str:
     val = value.strip()
-    if not VALID_NAME_RE.match(val) or ".." in val or val.endswith(".git"):
+    if not VALID_NAME_RE.match(val) or val in (".", "..") or ".." in val or val.endswith(".git"):
         raise ValueError(f"Invalid {label}: {value!r}")
     return val
 
