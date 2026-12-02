@@ -1628,6 +1628,79 @@ body.sidebar-open .sidebar-backdrop {
   visibility: hidden;
   pointer-events: none;
 }
+
+/* 3-column GitHub-style signed-in dashboard */
+.dash-grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 240px;
+  gap: 22px;
+  align-items: start;
+}
+.dash-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dash-acct {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dash-acct-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.dash-acct-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dash-repo-filter {
+  width: 100%;
+  padding: 5px 9px;
+  font-size: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  margin-bottom: 8px;
+}
+.dash-repo-filter:focus { outline: none; border-color: var(--border-strong); }
+.dash-repo-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-repo-link:hover { background: var(--elevated); text-decoration: none; }
+.dash-repo-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+@media (max-width: 1040px) {
+  .dash-grid { grid-template-columns: 220px minmax(0, 1fr); }
+  .dash-right { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .dash-grid { grid-template-columns: 1fr; }
+}
 .contrib-l1 { background: #14532d; border-color: rgba(34, 197, 94, 0.25); }
 .contrib-l2 { background: #15803d; border-color: rgba(34, 197, 94, 0.35); }
 .contrib-l3 { background: #22c55e; border-color: rgba(34, 197, 94, 0.45); }
@@ -2639,10 +2712,32 @@ def render_home(
         """
         return render_page("Explore", body, user=None, query=query, prefs=prefs, active_nav="home")
 
-    # Signed-in homepage: Main = Your Repositories + Top 3 Repositories; Sidebar = Your & Followed Organizations
-    mine = [r for r in repos if r["owner"].lower() == user["username"].lower()]
+    # Signed-in homepage: 3-column GitHub-style Dashboard
+    uname = user["username"]
+    disp = (user.get("display_name") or "").strip() or uname
+    avatar_url = (user.get("avatar_url") or "").strip()
+    avatar_inner = f'<img src="{esc(avatar_url)}" alt="{esc(uname)}">' if avatar_url else esc((uname[:1] or "U").upper())
+
+    mine = [r for r in repos if r["owner"].lower() == uname.lower()]
+    followed_org_names = {o["name"].lower() for o in orgs}
+    sidebar_repos = mine + [r for r in repos if r["owner"].lower() in followed_org_names]
+    if not sidebar_repos:
+        sidebar_repos = repos[:12]
+
+    rail_repo_links = []
+    for r in sidebar_repos[:14]:
+        r_langs = r.get("languages") or []
+        dot_color = r_langs[0]["color"] if r_langs else "var(--text-muted)"
+        slug = f"{r['owner']}/{r['name']}"
+        rail_repo_links.append(
+            f'<a class="dash-repo-link" data-repo-name="{esc(slug.lower())}" href="/{quote(r["owner"])}/{quote(r["name"])}">'
+            f'<span class="dash-repo-dot" style="background:{esc(dot_color)};"></span>'
+            f'<span style="overflow:hidden;text-overflow:ellipsis;">{esc(slug)}</span></a>'
+        )
+    rail_repos_html = "".join(rail_repo_links) or '<p style="font-size:12px;color:var(--text-muted);margin:0;">No repositories yet.</p>'
+
     if mine:
-        my_rows = "".join(_render_repo_row(r, show_owner=False, highlight_achilles=highlight_achilles) for r in mine[:8])
+        my_rows = "".join(_render_repo_row(r, show_owner=False, highlight_achilles=highlight_achilles) for r in mine[:6])
         my_list_html = f'<div class="repo-list">{my_rows}</div>'
     else:
         my_list_html = """
@@ -2659,13 +2754,11 @@ def render_home(
     <div style="margin-bottom:20px;">
       <div class="page-toolbar" style="margin-bottom:10px;">
         <div class="page-title-row">
-          <h1>Your Repositories</h1>
+          <h2 class="section-label" style="margin:0;">Your Repositories</h2>
           <span class="count-badge">{len(mine)}</span>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
-          <a class="btn btn-sm" href="/import">Import</a>
-          {f'<a class="btn btn-sm btn-ghost" href="/{quote(user["username"])}?tab=repositories">View all</a>' if len(mine) > 8 else ''}
+          {f'<a class="btn btn-sm btn-ghost" href="/{quote(uname)}?tab=repositories">View all ({len(mine)})</a>' if len(mine) > 6 else ''}
         </div>
       </div>
       {my_list_html}
@@ -2696,27 +2789,79 @@ def render_home(
         </div>
         """
 
+    rotm_card = (
+        f"""
+        <div class="sidebar-section">
+          <h3 class="sidebar-title">Repo of the Month</h3>
+          <a href="/{quote(monthly_leader['owner'])}/{quote(monthly_leader['name'])}" style="font-weight:600;font-size:13px;display:block;margin-bottom:4px;">{esc(monthly_leader['owner'])} / {esc(monthly_leader['name'])}</a>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Leading with {int(monthly_leader.get('votes') or 0)} vote(s)</div>
+          <a href="/monthly" style="font-size:12px;color:var(--text-secondary);">Vote &amp; leaderboard &rarr;</a>
+        </div>
+        """
+        if monthly_leader
+        else """
+        <div class="sidebar-section">
+          <h3 class="sidebar-title">Repo of the Month</h3>
+          <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">Vote for your favourite repository this month.</p>
+          <a href="/monthly" style="font-size:12px;color:var(--text-secondary);">Open leaderboard &rarr;</a>
+        </div>
+        """
+    )
+
     body = f"""
-    {monthly_strip}
-    <div class="grid-main">
+    <div class="dash-grid">
+      <aside class="dash-rail">
+        <div class="dash-acct">
+          <a href="/{quote(uname)}" class="dash-acct-avatar">{avatar_inner}</a>
+          <div style="min-width:0;">
+            <a href="/{quote(uname)}" style="font-weight:600;font-size:13.5px;color:var(--text);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{esc(disp)}</a>
+            <div style="font-size:11.5px;color:var(--text-muted);">@{esc(uname)}</div>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <a class="dash-repo-link" style="background:var(--elevated);font-weight:550;" href="/">{ICON_HOME}<span>Home</span></a>
+          <a class="dash-repo-link" href="/{quote(uname)}">{ICON_USER}<span>Profile</span></a>
+          <a class="dash-repo-link" href="/orgs">{ICON_ORG}<span>Organizations</span></a>
+          <a class="dash-repo-link" href="/monthly">{ICON_AWARD}<span>Repo of the Month</span></a>
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <span style="font-size:12px;font-weight:600;color:var(--text-secondary);">Top repositories</span>
+            <a class="btn btn-sm btn-primary" style="padding:2px 8px;font-size:11.5px;" href="/new">New</a>
+          </div>
+          <input class="dash-repo-filter" type="search" placeholder="Find a repository…" oninput="document.querySelectorAll('.dash-rail [data-repo-name]').forEach(function(el){{el.style.display=el.dataset.repoName.indexOf(this.value.toLowerCase())>=0?'flex':'none';}}.bind(this))">
+          <div>{rail_repos_html}</div>
+          {f'<a href="/{quote(uname)}?tab=repositories" style="display:block;margin-top:8px;font-size:11.5px;color:var(--text-muted);">Show more ({len(mine)})</a>' if len(mine) > 14 else ''}
+        </div>
+      </aside>
       <div>
+        <div class="quick-actions-bar" style="margin-bottom:18px;">
+          <div style="font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--text);">Welcome back, {esc(disp)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
+            <a class="btn btn-sm" href="/import">Import</a>
+            <a class="btn btn-sm" href="/orgs/new">New org</a>
+            <a class="btn btn-sm" href="/search">{ICON_SEARCH} Code search</a>
+          </div>
+        </div>
         {your_repos_html}
         {top3_html}
       </div>
-      <aside>
+      <aside class="dash-rail dash-right">
         <div class="sidebar-section">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <h3 class="sidebar-title" style="margin:0;">Your &amp; Followed Organizations</h3>
-            <a href="/orgs/new" style="font-size:11.5px;color:var(--text-secondary);">+ New org</a>
+            <a href="/orgs/new" style="font-size:11.5px;color:var(--text-secondary);">+ New</a>
           </div>
           {org_rows or '<p style="color:var(--text-muted);font-size:12.5px;margin:0;">You aren&rsquo;t following any organizations yet.</p>'}
           <div style="margin-top:8px;"><a href="/orgs" style="font-size:12px;color:var(--text-secondary);">Browse organizations &rarr;</a></div>
         </div>
+        {rotm_card}
         {ach_sidebar}
       </aside>
     </div>
     """
-    return render_page("Explore", body, user=user, query=query, prefs=prefs, active_nav="home")
+    return render_page("Dashboard", body, user=user, query=query, prefs=prefs, active_nav="home")
 
 
 def _render_contributions_heatmap(contributions: dict[str, int]) -> str:
