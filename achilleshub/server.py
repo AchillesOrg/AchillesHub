@@ -2140,13 +2140,26 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             name = form.get("name", "").strip()
             description = form.get("description", "").strip()
             is_private = form.get("is_private") == "1"
+            lic_choice = form.get("license", "").strip()
+            custom_lic = form.get("custom_license_text", "").strip()
             try:
                 owner = validate_slug(owner, "owner")
                 name = validate_slug(name, "repository name")
                 if self.db.get_repo(owner, name):
                     raise ValueError(f"Repository {owner}/{name} already exists.")
-                create_bare_repo(self.app.data_dir, owner, name)
+                rpath = create_bare_repo(self.app.data_dir, owner, name)
                 self.db.create_repo(owner, name, description=description, is_private=is_private)
+                lic_file, lic_body = self._build_initial_license(lic_choice, owner, custom_lic)
+                if lic_file and lic_body:
+                    commit_file_to_bare_repo(
+                        rpath,
+                        branch="main",
+                        filepath=lic_file,
+                        content=lic_body,
+                        commit_msg=f"Add {lic_file}",
+                        author_name=user["username"],
+                        author_email=user.get("email") or f"{user['username']}@achilleshub.local",
+                    )
             except Exception as exc:
                 self._send_html(render_new_repo_page(self.db.list_orgs(), user, error=str(exc), prefs=prefs), status=400)
                 return
@@ -2244,6 +2257,63 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         self._send_404()
 
     # ---- Handlers ----
+
+    def _build_initial_license(self, choice: str, owner: str, custom_text: str) -> tuple[str, str]:
+        year = datetime.now(timezone.utc).year
+        if choice == "dpl-6.7":
+            body = (
+                'license "Daniel Public License" {\n'
+                "    version 6.7\n"
+                f'    author "{owner}"\n\n'
+                "    permit {\n"
+                "        use\n"
+                "        modify\n"
+                "        distribute\n"
+                "    }\n\n"
+                "    require {\n"
+                "        attribution\n"
+                "        source_disclosure\n"
+                "    }\n\n"
+                "    forbid {\n"
+                "        proprietary_derivatives\n"
+                "    }\n"
+                "}\n"
+            )
+            return ("LICENSE.dpl", body)
+        if choice == "mit":
+            body = (
+                f"MIT License\n\nCopyright (c) {year} {owner}\n\n"
+                "Permission is hereby granted, free of charge, to any person obtaining a copy "
+                "of this software and associated documentation files (the \"Software\"), to deal "
+                "in the Software without restriction, including without limitation the rights "
+                "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell "
+                "copies of the Software, subject to including the above copyright notice.\n"
+            )
+            return ("LICENSE", body)
+        if choice == "apache-2.0":
+            body = (
+                f"Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/\n\n"
+                f"Copyright {year} {owner}\n\n"
+                "Licensed under the Apache License, Version 2.0.\n"
+            )
+            return ("LICENSE", body)
+        if choice == "gpl-3.0":
+            body = (
+                "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\n"
+                f"Copyright (C) {year} {owner}\n\n"
+                "This program is free software: you can redistribute it and/or modify it "
+                "under the terms of the GNU General Public License as published by the Free Software Foundation, version 3.\n"
+            )
+            return ("LICENSE", body)
+        if choice == "unlicense":
+            body = (
+                "This is free and unencumbered software released into the public domain.\n\n"
+                "Anyone is free to copy, modify, publish, use, compile, sell, or distribute this software.\n"
+            )
+            return ("LICENSE", body)
+        if choice == "custom" and custom_text:
+            return ("LICENSE", custom_text.rstrip() + "\n")
+        return ("", "")
 
     def _infer_repo_name(self, url: str) -> str:
         clean = url.rstrip("/")

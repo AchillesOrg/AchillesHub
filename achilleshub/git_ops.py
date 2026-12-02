@@ -475,24 +475,73 @@ def compute_repo_languages(repo_path: str, ref: str) -> list[dict[str, Any]]:
     return compute_language_stats(files, gitattributes=gitattributes_text)
 
 
+def _detect_text_license(text: str, filename: str) -> dict[str, Any]:
+    """Detect Daniel Public License, standard SPDX licenses, or a custom license from a LICENSE file."""
+    low = text.lower()
+    head_lines = [ln.strip().lstrip("#").strip() for ln in text.splitlines() if ln.strip()]
+    first_line = head_lines[0][:80] if head_lines else filename
+
+    if "daniel public license" in low or "daniel public licence" in low:
+        m_ver = re.search(r"(?:version|v)\s*([0-9]+(?:\.[0-9]+)*)", text, re.IGNORECASE)
+        return {
+            "kind": "license",
+            "title": "Daniel Public License",
+            "version": m_ver.group(1) if m_ver else "",
+            "filename": filename,
+            "permit": ["use", "modify", "distribute"],
+            "require": ["attribution"],
+            "forbid": [],
+        }
+    if "permission is hereby granted, free of charge" in low and "mit license" in low or ("mit license" in first_line.lower()):
+        return {"kind": "license", "title": "MIT License", "version": "", "filename": filename, "permit": ["use", "modify", "distribute", "sublicense"], "require": ["attribution"], "forbid": []}
+    if "apache license" in low and "version 2.0" in low:
+        return {"kind": "license", "title": "Apache License 2.0", "version": "2.0", "filename": filename, "permit": ["use", "modify", "distribute", "patent_use"], "require": ["attribution", "state_changes"], "forbid": ["trademark_use"]}
+    if "gnu general public license" in low and "version 3" in low:
+        return {"kind": "license", "title": "GNU GPL v3.0", "version": "3.0", "filename": filename, "permit": ["use", "modify", "distribute"], "require": ["attribution", "source_disclosure"], "forbid": ["proprietary_derivatives"]}
+    if "gnu general public license" in low and "version 2" in low:
+        return {"kind": "license", "title": "GNU GPL v2.0", "version": "2.0", "filename": filename, "permit": ["use", "modify", "distribute"], "require": ["attribution", "source_disclosure"], "forbid": ["proprietary_derivatives"]}
+    if "redistribution and use in source and binary forms" in low:
+        title = "BSD 3-Clause License" if "neither the name" in low else "BSD 2-Clause License"
+        return {"kind": "license", "title": title, "version": "", "filename": filename, "permit": ["use", "modify", "distribute"], "require": ["attribution"], "forbid": []}
+    if "mozilla public license" in low and "2.0" in low:
+        return {"kind": "license", "title": "Mozilla Public License 2.0", "version": "2.0", "filename": filename, "permit": ["use", "modify", "distribute"], "require": ["source_disclosure"], "forbid": []}
+    if "this is free and unencumbered software released into the public domain" in low or "unlicense" in first_line.lower():
+        return {"kind": "license", "title": "The Unlicense", "version": "", "filename": filename, "permit": ["use", "modify", "distribute"], "require": [], "forbid": []}
+    if "isc license" in low:
+        return {"kind": "license", "title": "ISC License", "version": "", "filename": filename, "permit": ["use", "modify", "distribute"], "require": ["attribution"], "forbid": []}
+    # Custom license: use first clean heading/title line
+    title = first_line if (first_line and len(first_line) >= 3) else "Custom License"
+    return {"kind": "license", "title": title, "version": "", "filename": filename, "permit": [], "require": [], "forbid": []}
+
+
 def find_dpl_license(repo_path: str, ref: str) -> dict[str, Any] | None:
-    """Detect and parse a `.dpl` license file in the repository root."""
+    """Detect a `.dpl` license file or standard/custom LICENSE file in the repository root."""
     entries = list_tree(repo_path, ref, "")
     dpl_files = [e for e in entries if e["type"] == "blob" and e["name"].lower().endswith(".dpl")]
-    if not dpl_files:
-        return None
-    # Prefer LICENSE.dpl or dpl*.dpl
-    dpl_files.sort(
-        key=lambda e: (
-            0 if e["name"].lower() == "license.dpl" else 1 if e["name"].lower().startswith("dpl") else 2,
-            e["name"].lower(),
+    if dpl_files:
+        dpl_files.sort(
+            key=lambda e: (
+                0 if e["name"].lower() == "license.dpl" else 1 if e["name"].lower().startswith("dpl") else 2,
+                e["name"].lower(),
+            )
         )
-    )
-    chosen = dpl_files[0]
+        chosen = dpl_files[0]
+        raw = read_blob(repo_path, ref, chosen["path"])
+        if raw is not None:
+            parsed = parse_dpl_license(raw.decode("utf-8", errors="replace"), filename=chosen["name"])
+            if parsed:
+                return parsed
+
+    lic_names = ("license", "license.md", "license.txt", "licence", "licence.md", "licence.txt", "copying", "copying.md", "copying.txt")
+    lic_files = [e for e in entries if e["type"] == "blob" and e["name"].lower() in lic_names]
+    if not lic_files:
+        return None
+    lic_files.sort(key=lambda e: lic_names.index(e["name"].lower()))
+    chosen = lic_files[0]
     raw = read_blob(repo_path, ref, chosen["path"])
     if raw is None:
         return None
-    return parse_dpl_license(raw.decode("utf-8", errors="replace"), filename=chosen["name"])
+    return _detect_text_license(raw.decode("utf-8", errors="replace"), chosen["name"])
 
 
 def find_readme(repo_path: str, ref: str, subpath: str = "") -> tuple[str, str] | None:

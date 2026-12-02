@@ -4455,6 +4455,22 @@ def render_new_repo_page(orgs: list[dict[str, Any]], user: dict[str, Any], error
         <div class="field"><label>Repository name</label><input type="text" name="name" required placeholder="my-repo"></div>
         <div class="field"><label>Description</label><input type="text" name="description" placeholder="Optional short description"></div>
         <div class="field">
+          <label>License (optional)</label>
+          <select name="license" onchange="document.getElementById('custom-lic-box').style.display=this.value==='custom'?'block':'none';">
+            <option value="">None</option>
+            <option value="dpl-6.7">Daniel Public License (DPL v6.7)</option>
+            <option value="mit">MIT License</option>
+            <option value="apache-2.0">Apache License 2.0</option>
+            <option value="gpl-3.0">GNU GPL v3.0</option>
+            <option value="unlicense">The Unlicense</option>
+            <option value="custom">Custom license…</option>
+          </select>
+        </div>
+        <div class="field" id="custom-lic-box" style="display:none;">
+          <label>Custom license text</label>
+          <textarea name="custom_license_text" rows="6" placeholder="My Custom License v1.0&#10;&#10;Permission is granted to..."></textarea>
+        </div>
+        <div class="field">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:450;color:var(--text-secondary);">
             <input type="checkbox" name="is_private" value="1"> Private repository (requires auth to clone &amp; push)
           </label>
