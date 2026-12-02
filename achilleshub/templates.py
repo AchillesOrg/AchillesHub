@@ -1718,44 +1718,59 @@ body.sidebar-open .sidebar-backdrop {
   .dash-grid { grid-template-columns: 1fr; }
 }
 
-/* Signed-out About / Landing Page (Obsidian & Vermilion palette) */
+/* Signed-out About / Landing Page (taste-minimalist + Obsidian & Vermilion) */
+.about-shell {
+  max-width: 960px;
+  margin: 0 auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes aboutEnter {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .about-enter {
+    animation: aboutEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .about-enter-2 { animation-delay: 80ms; }
+  .about-enter-3 { animation-delay: 160ms; }
+}
 .about-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  gap: 36px;
-  align-items: center;
-  padding: 28px 0 36px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 32px;
+  min-height: calc(100vh - 140px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 56px 0 72px;
 }
 .about-mark {
-  width: 52px;
-  height: 52px;
-  margin-bottom: 18px;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 28px;
 }
 .about-title {
-  margin: 0 0 14px;
-  font-size: clamp(30px, 4.2vw, 44px);
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
+  margin: 0 0 20px;
+  font-family: "SF Pro Display", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: clamp(38px, 6vw, 64px);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
   color: var(--text);
+  max-width: 15ch;
   text-wrap: balance;
 }
-.about-title span {
+.about-title .dot {
   color: #FF5A1F;
 }
 .about-lead {
-  margin: 0 0 24px;
-  font-size: 15px;
+  margin: 0 0 32px;
+  font-size: 17px;
   line-height: 1.6;
   color: var(--text-secondary);
-  max-width: 52ch;
+  max-width: 48ch;
 }
 .about-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 18px;
   flex-wrap: wrap;
 }
 .btn-vermilion {
@@ -1763,6 +1778,10 @@ body.sidebar-open .sidebar-backdrop {
   border-color: #FF5A1F;
   color: #09090B;
   font-weight: 600;
+  padding: 9px 18px;
+  font-size: 14px;
+  border-radius: 6px;
+  transition: background 160ms ease, transform 120ms ease;
 }
 .btn-vermilion:hover {
   background: #ff6e3a;
@@ -1770,109 +1789,98 @@ body.sidebar-open .sidebar-backdrop {
   color: #09090B;
   text-decoration: none;
 }
-.about-terminal {
-  background: #111113;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+.btn-vermilion:active {
+  transform: scale(0.98);
+}
+.about-text-link {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+.about-text-link:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.about-section {
+  padding: 64px 0;
+  border-top: 1px solid var(--border);
+}
+.about-app-frame {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
   overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: #E4E4E7;
 }
-[data-theme="light"] .about-terminal {
-  background: #18181B;
-  color: #FAFAFA;
-  border-color: #27272A;
-}
-.about-term-bar {
+.about-app-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 14px;
-  background: #18181B;
-  border-bottom: 1px solid #27272A;
-  font-size: 11.5px;
-  color: #A1A1AA;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
 }
-.about-term-dots {
-  display: inline-flex;
-  gap: 6px;
-}
-.about-term-dots i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #3F3F46;
-  display: block;
-}
-.about-term-dots i:first-child { background: #FF5A1F; }
-.about-term-body {
-  padding: 16px 18px;
-  overflow-x: auto;
-}
-.about-term-prompt { color: #FF5A1F; user-select: none; }
-.about-term-cmd { color: #FAFAFA; font-weight: 500; }
-.about-term-dim { color: #A1A1AA; }
-.about-term-bar-visual {
-  display: flex;
-  height: 7px;
-  border-radius: 2px;
-  overflow: hidden;
-  margin: 8px 0 10px;
-  background: #27272A;
-}
-.about-features {
+.about-app-body {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  margin-bottom: 32px;
-  background: var(--border);
-  gap: 1px;
+  grid-template-columns: minmax(0, 1.5fr) 260px;
+  gap: 0;
 }
-.about-feature {
-  background: var(--surface);
-  padding: 20px 22px;
+.about-app-tree {
+  border-right: 1px solid var(--border);
 }
-.about-feature-head {
+.about-app-row {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-bottom: 8px;
+  justify-content: space-between;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text);
+}
+.about-app-row:last-child { border-bottom: 0; }
+.about-app-row span:last-child { color: var(--text-muted); font-size: 12px; }
+.about-app-side {
+  padding: 18px;
+}
+.about-app-bar {
+  display: flex;
+  height: 7px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--elevated);
+  margin: 10px 0 12px;
+}
+.about-spec-list {
+  border-top: 1px solid var(--border);
+}
+.about-spec-row {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 24px;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--border);
+  align-items: baseline;
+}
+.about-spec-label {
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
+  letter-spacing: -0.01em;
 }
-.about-feature-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: #FF5A1F;
-  flex-shrink: 0;
-}
-.about-feature p {
+.about-spec-body {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.6;
   color: var(--text-secondary);
+  max-width: 58ch;
 }
-.about-cta-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 18px 22px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  margin-top: 24px;
-}
-@media (max-width: 860px) {
-  .about-hero { grid-template-columns: 1fr; gap: 24px; padding-top: 16px; }
-  .about-features { grid-template-columns: 1fr; }
+@media (max-width: 780px) {
+  .about-hero { min-height: auto; padding: 32px 0 48px; }
+  .about-app-body { grid-template-columns: 1fr; }
+  .about-app-tree { border-right: 0; border-bottom: 1px solid var(--border); }
+  .about-spec-row { grid-template-columns: 1fr; gap: 8px; padding: 20px 0; }
 }
 .contrib-l1 { background: #14532d; border-color: rgba(34, 197, 94, 0.25); }
 .contrib-l2 { background: #15803d; border-color: rgba(34, 197, 94, 0.35); }
@@ -2867,21 +2875,16 @@ def render_home(
     else:
         top3_html = '<div class="card empty-state">No public repositories hosted yet.</div>'
 
-    # Signed-out homepage or explicit /about / /home: Obsidian & Vermilion About page + Top 3 Repositories
+    # Signed-out homepage or explicit /about: minimalist Obsidian & Vermilion About page
     if not user or about_mode:
         primary_cta = (
-            '<a class="btn btn-vermilion" href="/">Go to Dashboard</a>'
+            '<a class="btn btn-vermilion" href="/">Open Dashboard</a>'
             if user
             else '<a class="btn btn-vermilion" href="/login">Sign in</a>'
         )
-        bottom_cta = (
-            '<a class="btn btn-sm btn-vermilion" href="/new">New repository</a>'
-            if user
-            else '<a class="btn btn-sm btn-vermilion" href="/login">Get started</a>'
-        )
         hero_logo = (
-            '<svg width="52" height="52" viewBox="0 0 512 512" fill="none" aria-hidden="true" '
-            'style="display:block;border-radius:11px;">'
+            '<svg width="48" height="48" viewBox="0 0 512 512" fill="none" aria-hidden="true" '
+            'style="display:block;border-radius:10px;">'
             '<rect width="512" height="512" rx="76" fill="#18181B"/>'
             '<polygon points="256,88 326,204 256,320 186,204" fill="#FF5A1F"/>'
             '<polygon points="72,390 440,390 512,512 0,512" fill="#FF5A1F"/>'
@@ -2890,77 +2893,75 @@ def render_home(
             '<rect x="6" y="6" width="500" height="500" rx="70" stroke="rgba(255,255,255,0.14)" stroke-width="12"/>'
             "</svg>"
         )
-        about_html = f"""
-        <section class="about-hero">
-          <div>
-            <div class="about-mark">{hero_logo}</div>
-            <h1 class="about-title">Self-hosted Git that knows <span>your languages.</span></h1>
-            <p class="about-lead">
-              AchillesHub runs Git over Smart HTTP with proper language detection, two-way GitHub sync,
-              a split-pane Markdown editor, and the <code>ah</code> command-line tool.
-            </p>
-            <div class="about-actions">
-              {primary_cta}
-              <a class="btn" href="/orgs">{ICON_ORG} Organizations</a>
-              <a class="btn" href="/monthly">{ICON_AWARD} Repo of the Month</a>
-              <a class="btn btn-ghost" href="/search">{ICON_SEARCH} Search</a>
-            </div>
-          </div>
-          <div class="about-terminal" aria-label="AchillesHub CLI example">
-            <div class="about-term-bar">
-              <span class="about-term-dots"><i></i><i></i><i></i></span>
-              <span>ah &middot; hub.mandrusia.tech</span>
-            </div>
-            <div class="about-term-body">
-              <div><span class="about-term-prompt">$</span> <span class="about-term-cmd">git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git</span></div>
-              <div class="about-term-dim">Cloning into &apos;AUPL&apos;... done.</div>
-              <div style="margin-top:10px;"><span class="about-term-prompt">$</span> <span class="about-term-cmd">ah repo langs AchillesOrg/AUPL</span></div>
-              <div class="about-term-bar-visual">
-                <span style="width:99.5%;background:#FF5A1F;"></span>
-                <span style="width:0.5%;background:#89E051;"></span>
-              </div>
-              <div><span style="color:#FF5A1F;">&#9679;</span> AUPL &nbsp;&nbsp;<span class="num">99.8%</span> <span class="about-term-dim">(1.4 MB)</span></div>
-              <div><span style="color:#89E051;">&#9679;</span> Shell &nbsp;<span class="num">&nbsp;0.2%</span> <span class="about-term-dim">(2.4 KB)</span></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="about-features" aria-label="Core capabilities">
-          <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Language detection</div>
-            <p>Counts AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and standard languages by actual file bytes, so your compiler repo stops showing up as 100% Shell.</p>
-          </div>
-          <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Two-way GitHub sync</div>
-            <p>Sign in with GitHub to mirror your repositories and organizations. Pushes made here go back to GitHub, and upstream commits pull in automatically.</p>
-          </div>
-          <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Markdown editor and Explain</div>
-            <p>Edit Markdown files with a live side-by-side preview and commit straight to the bare repo, or inspect source files with offline explanations in the browser.</p>
-          </div>
-          <div class="about-feature">
-            <div class="about-feature-head"><span class="about-feature-dot"></span>Built for the terminal</div>
-            <p>Clone and push with plain <code>git</code> over HTTPS, or manage repos, issues, pull requests, and releases from your shell using <code>ah</code>.</p>
-          </div>
-        </section>
-        """
-        cta_strip = f"""
-        <div class="about-cta-strip">
-          <div>
-            <div style="font-size:14px;font-weight:600;color:var(--text);">Host your repositories here</div>
-            <div style="font-size:12.5px;color:var(--text-secondary);">Sign in with GitHub or make a local account to create repos, orgs, and access tokens.</div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            {bottom_cta}
-            <a class="btn btn-sm" href="/monthly">Repo of the Month</a>
-          </div>
-        </div>
-        """
         body = f"""
-        {about_html}
-        {monthly_strip}
-        {top3_html}
-        {cta_strip}
+        <div class="about-shell">
+          <section class="about-hero">
+            <div class="about-mark about-enter">{hero_logo}</div>
+            <h1 class="about-title about-enter">Git hosting for languages the others miss<span class="dot">.</span></h1>
+            <p class="about-lead about-enter about-enter-2">
+              Self-hosted Git over Smart HTTP, two-way GitHub sync, and the <code>ah</code> terminal client.
+            </p>
+            <div class="about-actions about-enter about-enter-3">
+              {primary_cta}
+              <a class="about-text-link" href="/orgs">Organizations &rarr;</a>
+              <a class="about-text-link" href="/monthly">Repo of the Month &rarr;</a>
+            </div>
+          </section>
+
+          <section class="about-section" aria-label="Product preview">
+            <div class="about-app-frame">
+              <div class="about-app-top">
+                <a href="/AchillesOrg/AUPL" style="font-weight:600;color:var(--text);">AchillesOrg / AUPL</a>
+                <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-muted);">git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git</span>
+              </div>
+              <div class="about-app-body">
+                <div class="about-app-tree">
+                  <div class="about-app-row"><span>compiler/auplc.aupl</span><span>AUPL</span></div>
+                  <div class="about-app-row"><span>bootstrap/stage0-arm64.bits</span><span>AUPL</span></div>
+                  <div class="about-app-row"><span>tests/suite.aupl</span><span>AUPL</span></div>
+                  <div class="about-app-row"><span>bootstrap/seed.sh</span><span>Shell</span></div>
+                </div>
+                <div class="about-app-side">
+                  <div style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">Languages</div>
+                  <div class="about-app-bar">
+                    <span style="width:99.5%;background:#FF5A1F;"></span>
+                    <span style="width:0.5%;background:#89E051;"></span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px;">
+                    <span><span class="lang-dot" style="background:#FF5A1F;display:inline-block;margin-right:6px;"></span>AUPL</span>
+                    <span class="num" style="color:var(--text-secondary);">99.8%</span>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;font-size:12.5px;">
+                    <span><span class="lang-dot" style="background:#89E051;display:inline-block;margin-right:6px;"></span>Shell</span>
+                    <span class="num" style="color:var(--text-secondary);">0.2%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="about-section" aria-label="Capabilities">
+            <div class="about-spec-list">
+              <div class="about-spec-row">
+                <div class="about-spec-label">Language detection</div>
+                <p class="about-spec-body">Counts AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and mainstream languages by actual file bytes.</p>
+              </div>
+              <div class="about-spec-row">
+                <div class="about-spec-label">Two-way GitHub sync</div>
+                <p class="about-spec-body">Sign in with GitHub to mirror your repositories and organizations. Local pushes sync back upstream and GitHub commits pull in automatically.</p>
+              </div>
+              <div class="about-spec-row">
+                <div class="about-spec-label">Editor &amp; terminal</div>
+                <p class="about-spec-body">Commit directly from the split-pane Markdown editor, inspect source files with offline Explain, or work from your shell with <code>git</code> and <code>ah</code>.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="about-section">
+            {monthly_strip}
+            {top3_html}
+          </section>
+        </div>
         """
         return render_page("About", body, user=user, query=query, prefs=prefs, active_nav="about" if about_mode else "home")
 
