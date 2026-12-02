@@ -18,12 +18,13 @@ import time
 import zipfile
 from typing import Any
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from achilleshub import ah_cli
-from achilleshub.auth import generate_pat, hash_password
+from achilleshub.auth import SESSION_COOKIE_NAME, generate_pat, hash_password
 from achilleshub.git_ops import create_bare_repo, read_blob, repo_disk_path
 from achilleshub.github_sync import sync_repo_bidirectional, sync_repo_pull
 from achilleshub.languages import (
@@ -511,12 +512,12 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("AchillesOrg", orgs_html)
         self.assertIn("kilnorg", orgs_html)
 
-        st, _, kiln_html = self._http("/kilnorg")
+        st, _, kiln_html = self._http("/kilnorg", headers=self._auth_header())
         self.assertEqual(st, 200)
         self.assertIn("Kiln GNU/Linux", kiln_html)
         self.assertIn("Sync from GitHub", kiln_html)
 
-        # Create a new org
+        # Create a new org (requires authentication)
         st, hdrs, _ = self._http(
             "/orgs/new",
             method="POST",
@@ -530,7 +531,7 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
                     "sync_mode": "pull",
                 }
             ).encode("utf-8"),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
             follow_redirects=False,
         )
         self.assertEqual(st, 303)
@@ -538,6 +539,8 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         org = self.server.app.db.get_org("glaze-lab")
         self.assertIsNotNone(org)
         self.assertEqual(org["github_org"], "glaze-lab")
+        # Creator auto-follows the newly created org
+        self.assertTrue(self.server.app.db.is_following_org(self.user["id"], org["id"]))
 
     def test_expanded_settings_and_secret_safety(self) -> None:
         # POST expanded preferences
@@ -584,9 +587,10 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("compact-mode", html_light)
         self.assertNotIn('<span class="ach-badge">Achilles</span>', html_light)
 
-        # Save GitHub token & webhook secret and ensure neither ever appears in HTML
+        # Save GitHub token, webhook secret & OAuth secret and ensure none ever appear in HTML
         secret_tok = "ghp_super_secret_token_value_12345"
         secret_wh = "whsec_super_secret_98765"
+        secret_oauth = "ghoauth_super_secret_54321"
         st, _, _ = self._http(
             "/settings/github",
             method="POST",
@@ -594,18 +598,22 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
                 {
                     "github_token": secret_tok,
                     "github_webhook_secret": secret_wh,
+                    "github_oauth_client_id": "Ov23liTestClientId",
+                    "github_oauth_client_secret": secret_oauth,
                     "sync_interval_minutes": "10",
                 }
             ).encode("utf-8"),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
             follow_redirects=False,
         )
         self.assertEqual(st, 303)
-        st, _, gh_html = self._http("/settings/github")
+        st, _, gh_html = self._http("/settings/github", headers=self._auth_header())
         self.assertEqual(st, 200)
         self.assertNotIn(secret_tok, gh_html)
         self.assertNotIn(secret_wh, gh_html)
+        self.assertNotIn(secret_oauth, gh_html)
         self.assertIn("Configured", gh_html)
+        self.assertIn("Ov23liTestClientId", gh_html)
 
     def test_repo_settings_and_delete(self) -> None:
         create_bare_repo(self.data_dir, "AchillesOrg", "TempRepo")
@@ -855,6 +863,135 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("Current Leader", monthly_html)
         self.assertIn("AchillesOrg / AUPL", monthly_html)
         self.assertIn("Voted", monthly_html)
+
+    def test_auth_guards_and_logged_out_homepage(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # Logged-out access to org/import/sync settings redirects to /login
+        for protected in ("/orgs/new", "/import", "/settings/github", "/kilnorg/settings"):
+            st, hdrs, _ = self._http(protected, follow_redirects=False)
+            self.assertIn(st, (302, 303), f"{protected} should redirect when logged out, got {st}")
+            self.assertEqual(hdrs.get("Location"), "/login", f"{protected} redirected to {hdrs.get('Location')}")
+
+        # Logged-out homepage does NOT render All Repositories dump or Organizations sidebar list
+        st, _, guest_home = self._http("/")
+        self.assertEqual(st, 200)
+        self.assertIn("Top Repositories", guest_home)
+        self.assertNotIn("All Repositories", guest_home)
+        self.assertNotIn("Your &amp; Followed Organizations", guest_home)
+        self.assertNotIn("Browse all organizations", guest_home)
+        self.assertNotIn("/settings/github", guest_home)
+
+    def test_org_and_user_following_and_github_profile(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # Signed-in homepage before following kilnorg: kilnorg not in followed sidebar
+        st, _, home_before = self._http("/", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("Your Repositories", home_before)
+        self.assertIn("Your &amp; Followed Organizations", home_before)
+        self.assertNotIn('href="/kilnorg"', home_before)
+
+        # Follow kilnorg via POST /kilnorg/follow
+        st, hdrs, _ = self._http(
+            "/kilnorg/follow",
+            method="POST",
+            headers=self._auth_header(),
+            follow_redirects=False,
+        )
+        self.assertIn(st, (302, 303))
+        self.assertEqual(hdrs.get("Location"), "/kilnorg")
+
+        # Now kilnorg appears in signed-in homepage sidebar
+        st, _, home_after = self._http("/", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn('href="/kilnorg"', home_after)
+
+        # Toggle again to unfollow
+        st, _, _ = self._http(
+            "/kilnorg/follow",
+            method="POST",
+            headers=self._auth_header(),
+            follow_redirects=False,
+        )
+        self.assertIn(st, (302, 303))
+        st, _, home_unfollowed = self._http("/", headers=self._auth_header())
+        self.assertNotIn('href="/kilnorg"', home_unfollowed)
+
+        # User profile layout (/alice) with Overview (Pinned + Contributions) and Repositories tab
+        create_bare_repo(self.data_dir, "alice", "my-tool")
+        self.server.app.db.create_repo("alice", "my-tool", description="Alice CLI tool", is_private=False)
+        bob = self.server.app.db.create_user("bob", hash_password("bobpass123"))
+        bob_pat, bob_hash, bob_prefix = generate_pat()
+        self.server.app.db.create_token(bob["id"], "bob-pat", bob_hash, bob_prefix)
+        bob_hdr = {"Authorization": f"Bearer {bob_pat}"}
+
+        st, _, prof_html = self._http("/alice", headers=bob_hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("profile-layout", prof_html)
+        self.assertIn("Pinned", prof_html)
+        self.assertIn("my-tool", prof_html)
+        self.assertIn("contrib-grid", prof_html)
+        self.assertIn("contributions in the last year", prof_html)
+        self.assertIn(">Follow<", prof_html)
+
+        # Bob follows Alice
+        st, hdrs, _ = self._http("/alice/follow", method="POST", headers=bob_hdr, follow_redirects=False)
+        self.assertIn(st, (302, 303))
+        self.assertEqual(self.server.app.db.count_user_followers(self.user["id"]), 1)
+
+        # Repositories tab
+        st, _, repos_tab_html = self._http("/alice?tab=repositories", headers=bob_hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("my-tool", repos_tab_html)
+        self.assertNotIn('class="contrib-grid"', repos_tab_html)
+
+    def test_github_token_signin_and_oauth_login_ui(self) -> None:
+        # Login page shows GitHub token collapsible details; OAuth button hidden until configured
+        st, _, login_html = self._http("/login")
+        self.assertEqual(st, 200)
+        self.assertIn("Sign in with GitHub token", login_html)
+        self.assertIn("gh auth token", login_html)
+        self.assertNotIn("Continue with GitHub", login_html)
+
+        # Configure OAuth client ID -> Continue with GitHub button appears
+        self.server.app.db.set_setting("github_oauth_client_id", "Ov23liDemo")
+        st, _, login_oauth_html = self._http("/login")
+        self.assertEqual(st, 200)
+        self.assertIn("Continue with GitHub", login_oauth_html)
+        self.assertIn('href="/auth/github"', login_oauth_html)
+
+        # POST /auth/github-token with mocked github_whoami auto-creates & logs in user
+        fake_who = {
+            "ok": True,
+            "login": "OctoDev",
+            "name": "Octo Dev",
+            "avatar_url": "https://avatars.example/octo.png",
+            "bio": "Systems & compilers",
+        }
+        with mock.patch("achilleshub.server.github_whoami", return_value=fake_who):
+            st, hdrs, _ = self._http(
+                "/auth/github-token",
+                method="POST",
+                data=urllib.parse.urlencode({"github_token": "ghp_mock_token_abc"}).encode("utf-8"),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                follow_redirects=False,
+            )
+        self.assertIn(st, (302, 303))
+        self.assertEqual(hdrs.get("Location"), "/")
+        set_cookie = hdrs.get("Set-Cookie", "")
+        self.assertIn(f"{SESSION_COOKIE_NAME}=", set_cookie)
+
+        created = self.server.app.db.get_user_by_username("OctoDev")
+        self.assertIsNotNone(created)
+        self.assertEqual(created["display_name"], "Octo Dev")
+        self.assertEqual(created["avatar_url"], "https://avatars.example/octo.png")
+
+        # Profile page renders GitHub avatar & display name
+        st, _, octo_html = self._http("/OctoDev")
+        self.assertEqual(st, 200)
+        self.assertIn("https://avatars.example/octo.png", octo_html)
+        self.assertIn("Octo Dev", octo_html)
 
 
 class TestAhTUIAndNonTTY(unittest.TestCase):

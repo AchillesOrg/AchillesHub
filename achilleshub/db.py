@@ -24,10 +24,12 @@ PRAGMA journal_mode = WAL;
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL DEFAULT '',
     email TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
     is_admin INTEGER NOT NULL DEFAULT 0,
     bio TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -131,6 +133,20 @@ CREATE TABLE IF NOT EXISTS pull_requests (
     created_at TEXT NOT NULL,
     UNIQUE(repo_id, number)
 );
+
+CREATE TABLE IF NOT EXISTS org_follows (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, org_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_follows (
+    follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    following_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    UNIQUE(follower_id, following_id)
+);
 """
 
 
@@ -162,6 +178,14 @@ class Database:
                 conn.executescript(SCHEMA_SQL)
 
                 # Idempotent migrations for existing databases
+                self._ensure_columns(
+                    conn,
+                    "users",
+                    [
+                        ("display_name", "TEXT NOT NULL DEFAULT ''"),
+                        ("avatar_url", "TEXT NOT NULL DEFAULT ''"),
+                    ],
+                )
                 self._ensure_columns(
                     conn,
                     "orgs",
@@ -288,6 +312,8 @@ class Database:
         email: str = "",
         is_admin: bool = False,
         bio: str = "",
+        display_name: str = "",
+        avatar_url: str = "",
     ) -> dict[str, Any]:
         now = utcnow_iso()
         with self._lock:
@@ -295,14 +321,46 @@ class Database:
             try:
                 cur = conn.execute(
                     """
-                    INSERT INTO users (username, email, password_hash, is_admin, bio, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO users (username, display_name, email, password_hash, is_admin, bio, avatar_url, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (username, email, password_hash, 1 if is_admin else 0, bio, now),
+                    (username, display_name, email, password_hash, 1 if is_admin else 0, bio, avatar_url, now),
                 )
                 conn.commit()
                 row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
                 return dict(row)
+            finally:
+                conn.close()
+
+    def update_user_profile(
+        self,
+        user_id: int,
+        *,
+        display_name: str | None = None,
+        avatar_url: str | None = None,
+        bio: str | None = None,
+    ) -> dict[str, Any] | None:
+        sets: list[str] = []
+        params: list[Any] = []
+        if display_name is not None:
+            sets.append("display_name = ?")
+            params.append(display_name)
+        if avatar_url is not None:
+            sets.append("avatar_url = ?")
+            params.append(avatar_url)
+        if bio is not None:
+            sets.append("bio = ?")
+            params.append(bio)
+        if not sets:
+            return self.get_user_by_id(user_id)
+        params.append(user_id)
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = ?", tuple(params))
+                conn.commit()
+                row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                return dict(row) if row else None
             finally:
                 conn.close()
 
@@ -576,6 +634,118 @@ class Database:
     def star_counts_map(self) -> dict[int, int]:
         rows = self._fetchall("SELECT repo_id, COUNT(*) AS c FROM stars GROUP BY repo_id")
         return {int(r["repo_id"]): int(r["c"]) for r in rows}
+
+    # ---- Follows (Orgs & Users) ----
+
+    def follow_org(self, user_id: int, org_id: int) -> None:
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "INSERT OR IGNORE INTO org_follows (user_id, org_id, created_at) VALUES (?, ?, ?)",
+                    (user_id, org_id, utcnow_iso()),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def toggle_org_follow(self, user_id: int, org_id: int) -> tuple[bool, int]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                existing = conn.execute(
+                    "SELECT 1 FROM org_follows WHERE user_id = ? AND org_id = ?",
+                    (user_id, org_id),
+                ).fetchone()
+                if existing:
+                    conn.execute("DELETE FROM org_follows WHERE user_id = ? AND org_id = ?", (user_id, org_id))
+                    following = False
+                else:
+                    conn.execute(
+                        "INSERT INTO org_follows (user_id, org_id, created_at) VALUES (?, ?, ?)",
+                        (user_id, org_id, utcnow_iso()),
+                    )
+                    following = True
+                conn.commit()
+                row = conn.execute("SELECT COUNT(*) AS c FROM org_follows WHERE org_id = ?", (org_id,)).fetchone()
+                return following, int(row["c"]) if row else 0
+            finally:
+                conn.close()
+
+    def is_following_org(self, user_id: int | None, org_id: int) -> bool:
+        if not user_id:
+            return False
+        row = self._fetchone(
+            "SELECT 1 AS ok FROM org_follows WHERE user_id = ? AND org_id = ?",
+            (user_id, org_id),
+        )
+        return row is not None
+
+    def count_org_followers(self, org_id: int) -> int:
+        row = self._fetchone("SELECT COUNT(*) AS c FROM org_follows WHERE org_id = ?", (org_id,))
+        return int(row["c"]) if row else 0
+
+    def list_followed_orgs(self, user_id: int, include_private_counts: bool = False) -> list[dict[str, Any]]:
+        orgs = self._fetchall(
+            """
+            SELECT o.* FROM org_follows f
+            JOIN orgs o ON o.id = f.org_id
+            WHERE f.user_id = ?
+            ORDER BY o.name ASC
+            """,
+            (user_id,),
+        )
+        for o in orgs:
+            o["repo_count"] = self.count_org_repos(o["name"], include_private=include_private_counts)
+        return orgs
+
+    def toggle_user_follow(self, follower_id: int, following_id: int) -> tuple[bool, int]:
+        if follower_id == following_id:
+            return False, self.count_user_followers(following_id)
+        with self._lock:
+            conn = self._connect()
+            try:
+                existing = conn.execute(
+                    "SELECT 1 FROM user_follows WHERE follower_id = ? AND following_id = ?",
+                    (follower_id, following_id),
+                ).fetchone()
+                if existing:
+                    conn.execute(
+                        "DELETE FROM user_follows WHERE follower_id = ? AND following_id = ?",
+                        (follower_id, following_id),
+                    )
+                    following = False
+                else:
+                    conn.execute(
+                        "INSERT INTO user_follows (follower_id, following_id, created_at) VALUES (?, ?, ?)",
+                        (follower_id, following_id, utcnow_iso()),
+                    )
+                    following = True
+                conn.commit()
+                row = conn.execute(
+                    "SELECT COUNT(*) AS c FROM user_follows WHERE following_id = ?",
+                    (following_id,),
+                ).fetchone()
+                return following, int(row["c"]) if row else 0
+            finally:
+                conn.close()
+
+    def is_following_user(self, follower_id: int | None, following_id: int) -> bool:
+        if not follower_id or follower_id == following_id:
+            return False
+        row = self._fetchone(
+            "SELECT 1 AS ok FROM user_follows WHERE follower_id = ? AND following_id = ?",
+            (follower_id, following_id),
+        )
+        return row is not None
+
+    def count_user_followers(self, user_id: int) -> int:
+        row = self._fetchone("SELECT COUNT(*) AS c FROM user_follows WHERE following_id = ?", (user_id,))
+        return int(row["c"]) if row else 0
+
+    def count_user_following(self, user_id: int) -> int:
+        row = self._fetchone("SELECT COUNT(*) AS c FROM user_follows WHERE follower_id = ?", (user_id,))
+        return int(row["c"]) if row else 0
 
     # ---- Monthly Repo of the Month Votes ----
 

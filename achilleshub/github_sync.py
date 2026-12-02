@@ -135,6 +135,8 @@ def github_whoami(token: str) -> dict[str, Any]:
             "ok": True,
             "login": str(data["login"]),
             "name": str(data.get("name") or data["login"]),
+            "avatar_url": str(data.get("avatar_url") or ""),
+            "bio": str(data.get("bio") or ""),
         }
     err = data.get("message", f"HTTP {status}") if isinstance(data, dict) else f"HTTP {status}"
     return {"ok": False, "error": _sanitize_error(str(err), token)}

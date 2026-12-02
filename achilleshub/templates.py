@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 import html
 from typing import Any
 from urllib.parse import quote
@@ -169,6 +170,25 @@ ICON_IMPORT = (
     '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
     'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
     '<path d="M8 2.5v7.5M5 7l3 3 3-3M2.5 11.5v1.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5"/>'
+    "</svg>"
+)
+ICON_PEOPLE = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="6" cy="5.25" r="2.25"/><path d="M1.75 13c0-2.1 1.9-3.5 4.25-3.5s4.25 1.4 4.25 3.5"/>'
+    '<circle cx="11.25" cy="6" r="1.75"/><path d="M11.5 9.75c1.55.15 2.75 1.15 2.75 2.75"/>'
+    "</svg>"
+)
+ICON_REPO = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M3.5 2.5h8.25a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z"/>'
+    '<path d="M5.5 2.5v11M5.5 10.5h7.25"/>'
+    "</svg>"
+)
+ICON_GITHUB = (
+    '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">'
+    '<path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.46-.15.46-.33v-1.15c-1.88.41-2.28-.9-2.28-.9-.3-.78-.75-.99-.75-.99-.62-.42.05-.41.05-.41.68.05 1.04.7 1.04.7.6 1.04 1.59.74 1.98.56.06-.44.24-.74.43-.91-1.5-.17-3.08-.75-3.08-3.34 0-.74.26-1.34.7-1.81-.07-.17-.3-.86.07-1.79 0 0 .57-.18 1.87.7a6.5 6.5 0 0 1 3.4 0c1.3-.88 1.87-.7 1.87-.7.37.93.14 1.62.07 1.79.44.47.7 1.07.7 1.81 0 2.6-1.58 3.17-3.09 3.33.24.21.46.63.46 1.27v1.88c0 .18.12.4.47.33A6.8 6.8 0 0 0 8 1.2Z"/>'
     "</svg>"
 )
 
@@ -1262,23 +1282,27 @@ body.compact-mode .repo-row, body.compact-mode .list-row { padding: 7px 12px; }
 body.compact-mode .tree-row td { padding: 4px 12px; }
 body.compact-mode .container { padding: 14px 16px 40px; }
 
-/* Persistent Left Sidebar App Shell */
+/* Collapsible Slide-Over Drawer App Shell */
 .topbar-inner { max-width: none; padding: 0 18px; }
 .app-shell { display: flex; min-height: calc(100vh - 52px); }
 .app-sidebar {
-  width: 224px;
-  flex-shrink: 0;
+  position: fixed;
+  top: 52px;
+  left: 0;
+  bottom: 0;
+  z-index: 60;
+  width: 256px;
   background: var(--bg);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: 12px 10px;
-  position: sticky;
-  top: 52px;
-  height: calc(100vh - 52px);
   overflow-y: auto;
+  transform: translateX(-100%);
+  transition: transform 200ms var(--ease);
 }
+body.sidebar-open .app-sidebar { transform: translateX(0); }
 .sidebar-nav-group { display: flex; flex-direction: column; gap: 2px; }
 .sidebar-divider { height: 1px; background: var(--border); margin: 10px 6px; }
 .sidebar-item {
@@ -1296,7 +1320,7 @@ body.compact-mode .container { padding: 14px 16px 40px; }
 .sidebar-item.active { background: var(--elevated); color: var(--text); font-weight: 550; }
 .app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sidebar-toggle {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 30px;
@@ -1306,29 +1330,213 @@ body.compact-mode .container { padding: 14px 16px 40px; }
   background: var(--surface);
   color: var(--text);
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background 150ms var(--ease), border-color 150ms var(--ease);
 }
+.sidebar-toggle:hover { background: var(--elevated); border-color: var(--border-strong); }
 .sidebar-backdrop { display: none; }
-@media (max-width: 900px) {
-  .sidebar-toggle { display: inline-flex; }
-  .app-sidebar {
-    position: fixed;
-    top: 52px;
-    left: 0;
-    bottom: 0;
-    z-index: 60;
-    transform: translateX(-100%);
-    transition: transform 200ms var(--ease);
-    width: 244px;
-  }
-  body.sidebar-open .app-sidebar { transform: translateX(0); }
-  body.sidebar-open .sidebar-backdrop {
-    display: block;
-    position: fixed;
-    inset: 52px 0 0 0;
-    background: rgba(0, 0, 0, 0.55);
-    z-index: 50;
-  }
+body.sidebar-open .sidebar-backdrop {
+  display: block;
+  position: fixed;
+  inset: 52px 0 0 0;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 50;
 }
+
+/* GitHub-Style 2-Column User Profile */
+.profile-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 820px) {
+  .profile-layout { grid-template-columns: 1fr; gap: 20px; }
+}
+.profile-sidebar { display: flex; flex-direction: column; gap: 12px; }
+.profile-avatar {
+  width: 224px;
+  height: 224px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 72px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.04em;
+  overflow: hidden;
+  user-select: none;
+}
+.profile-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+@media (max-width: 820px) {
+  .profile-avatar { width: 96px; height: 96px; font-size: 36px; }
+}
+.profile-names h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.profile-handle {
+  font-size: 15px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.profile-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  flex-wrap: wrap;
+}
+.profile-stats strong { color: var(--text); font-weight: 600; }
+.profile-org-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.profile-org-tile {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  transition: border-color 150ms var(--ease), background 150ms var(--ease);
+}
+.profile-org-tile:hover { border-color: var(--border-strong); background: var(--hover-bg); text-decoration: none; }
+
+.profile-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 18px;
+}
+.profile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 150ms var(--ease), border-color 150ms var(--ease);
+}
+.profile-tab:hover { color: var(--text); text-decoration: none; }
+.profile-tab.active { color: var(--text); border-bottom-color: var(--text); }
+
+.pinned-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+@media (max-width: 680px) { .pinned-grid { grid-template-columns: 1fr; } }
+.pinned-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color 150ms var(--ease), background 150ms var(--ease);
+}
+.pinned-card:hover { border-color: var(--border-strong); background: var(--elevated); }
+
+/* Contributions Heatmap */
+.contrib-card {
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.contrib-scroll { overflow-x: auto; padding-bottom: 4px; }
+.contrib-grid {
+  display: inline-flex;
+  gap: 3px;
+}
+.contrib-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.contrib-cell {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--elevated);
+  border: 1px solid rgba(128, 128, 128, 0.08);
+}
+.contrib-l1 { background: #14532d; border-color: rgba(34, 197, 94, 0.25); }
+.contrib-l2 { background: #15803d; border-color: rgba(34, 197, 94, 0.35); }
+.contrib-l3 { background: #22c55e; border-color: rgba(34, 197, 94, 0.45); }
+.contrib-l4 { background: #4ade80; border-color: rgba(74, 222, 128, 0.55); }
+:root[data-theme="light"] .contrib-l1 { background: #bbf7d0; }
+:root[data-theme="light"] .contrib-l2 { background: #86efac; }
+:root[data-theme="light"] .contrib-l3 { background: #22c55e; }
+:root[data-theme="light"] .contrib-l4 { background: #15803d; }
+.contrib-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.contrib-legend { display: inline-flex; align-items: center; gap: 3px; }
+
+/* Auth details block */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.gh-token-details {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.gh-token-details summary {
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+.gh-token-details summary::-webkit-details-marker { display: none; }
+.gh-token-details summary:hover { color: var(--text); }
+.gh-token-details[open] summary { border-bottom: 1px solid var(--border); color: var(--text); }
+.gh-token-body { padding: 12px; }
 
 .user-avatar-chip {
   display: inline-flex;
@@ -1628,6 +1836,10 @@ function toggleSidebar() {
 function closeSidebar() {
   document.body.classList.remove('sidebar-open');
 }
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') closeSidebar();
+});
 """
 
 
@@ -1683,10 +1895,16 @@ def render_page(
 
     if user:
         initial = esc((user["username"][:1] or "U").upper())
+        avatar_url = (user.get("avatar_url") or "").strip()
+        dot_inner = (
+            f'<img src="{esc(avatar_url)}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;">'
+            if avatar_url
+            else initial
+        )
         user_nav = f"""
         {plus_menu}
         <a class="user-avatar-chip" href="/{quote(user['username'])}">
-          <span class="user-avatar-dot">{initial}</span>
+          <span class="user-avatar-dot">{dot_inner}</span>
           <span>{esc(user['username'])}</span>
         </a>
         <form method="post" action="/logout" style="margin:0;display:inline;">
@@ -1694,13 +1912,29 @@ def render_page(
         </form>
         """
     else:
-        user_nav = f"""
-        {plus_menu}
+        user_nav = """
         <a class="btn btn-sm btn-primary" href="/login">Sign in</a>
         """
 
     def _nav_cls(key: str) -> str:
         return "sidebar-item active" if active_nav == key else "sidebar-item"
+
+    signed_in_nav = ""
+    if user:
+        signed_in_nav = f"""
+        <div class="sidebar-divider"></div>
+        <nav class="sidebar-nav-group">
+          <a class="{_nav_cls('new')}" href="/new">{ICON_PLUS}<span>New Repository</span></a>
+          <a class="{_nav_cls('import')}" href="/import">{ICON_IMPORT}<span>Import</span></a>
+          <a class="{_nav_cls('orgs_new')}" href="/orgs/new">{ICON_ORG}<span>New Organization</span></a>
+        </nav>
+        """
+
+    github_sync_nav = (
+        f'<a class="{_nav_cls("github")}" href="/settings/github">{ICON_SYNC}<span>GitHub Sync</span></a>'
+        if user
+        else ""
+    )
 
     sidebar_html = f"""
     <div class="sidebar-backdrop" onclick="closeSidebar()"></div>
@@ -1712,18 +1946,13 @@ def render_page(
           <a class="{_nav_cls('monthly')}" href="/monthly">{ICON_AWARD}<span>Repo of the Month</span></a>
           <a class="{_nav_cls('search')}" href="/search">{ICON_SEARCH}<span>Code Search</span></a>
         </nav>
-        <div class="sidebar-divider"></div>
-        <nav class="sidebar-nav-group">
-          <a class="{_nav_cls('new')}" href="/new">{ICON_PLUS}<span>New Repository</span></a>
-          <a class="{_nav_cls('import')}" href="/import">{ICON_IMPORT}<span>Import</span></a>
-          <a class="{_nav_cls('orgs_new')}" href="/orgs/new">{ICON_ORG}<span>New Organization</span></a>
-        </nav>
+        {signed_in_nav}
       </div>
       <div>
         <div class="sidebar-divider"></div>
         <nav class="sidebar-nav-group">
           <a class="{_nav_cls('settings')}" href="/settings">{ICON_SETTINGS}<span>Settings</span></a>
-          <a class="{_nav_cls('github')}" href="/settings/github">{ICON_SYNC}<span>GitHub Sync</span></a>
+          {github_sync_nav}
         </nav>
       </div>
     </aside>
@@ -1936,6 +2165,25 @@ def render_home(
     prefs: dict[str, Any] | None = None,
     monthly_leader: dict[str, Any] | None = None,
 ) -> str:
+    # Search results mode (/?q=...)
+    if query:
+        if repos:
+            rows = "".join(_render_repo_row(r, show_owner=True, highlight_achilles=highlight_achilles) for r in repos)
+            repos_html = f'<div class="repo-list">{rows}</div>'
+        else:
+            repos_html = f'<div class="card empty-state">No repositories matched <strong>{esc(query)}</strong>.</div>'
+        body = f"""
+        <div class="page-toolbar" style="margin-bottom:10px;">
+          <div class="page-title-row">
+            <h1>Search Results</h1>
+            <span class="count-badge">{len(repos)}</span>
+          </div>
+          <a class="btn btn-sm" href="/search?q={quote(query)}">{ICON_SEARCH} Search code too</a>
+        </div>
+        {repos_html}
+        """
+        return render_page("Search", body, user=user, query=query, prefs=prefs, active_nav="home")
+
     ranked = sorted(
         repos,
         key=lambda r: (
@@ -1946,24 +2194,8 @@ def render_home(
         reverse=True,
     )
 
-    quick_label = (
-        f'<span>Signed in as <strong>{esc(user["username"])}</strong></span>'
-        if user
-        else '<span>Create repositories, organize teams, and host code over Git Smart HTTP.</span>'
-    )
-    quick_actions = f"""
-    <div class="quick-actions-bar">
-      <div style="font-size:13px;color:var(--text-secondary);">{quick_label}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
-        <a class="btn btn-sm" href="/orgs/new">{ICON_ORG} New organization</a>
-        <a class="btn btn-sm" href="/import">Import repository</a>
-      </div>
-    </div>
-    """
-
     monthly_strip = ""
-    if monthly_leader and not query:
+    if monthly_leader:
         ml_href = f"/{quote(monthly_leader['owner'])}/{quote(monthly_leader['name'])}"
         votes = int(monthly_leader.get("votes") or 0)
         v_lbl = f"{votes} vote" if votes == 1 else f"{votes} votes"
@@ -1978,23 +2210,8 @@ def render_home(
         </div>
         """
 
-    your_repos_html = ""
-    if user and not query:
-        mine = [r for r in repos if r["owner"].lower() == user["username"].lower()]
-        if mine:
-            my_rows = "".join(_render_repo_row(r, show_owner=False, highlight_achilles=highlight_achilles) for r in mine[:6])
-            your_repos_html = f"""
-            <div style="margin-bottom:18px;">
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                <h2 class="section-label" style="margin:0;">Your Repositories</h2>
-                <a href="/{quote(user['username'])}" style="font-size:12px;color:var(--text-secondary);">View all ({len(mine)})</a>
-              </div>
-              <div class="repo-list">{my_rows}</div>
-            </div>
-            """
-
     top3_html = ""
-    if ranked and not query:
+    if ranked:
         cards = []
         for r in ranked[:3]:
             href = f"/{quote(r['owner'])}/{quote(r['name'])}"
@@ -2002,10 +2219,11 @@ def render_home(
             lang_chip = ""
             if r_langs:
                 p0 = r_langs[0]
+                ach = _achilles_badge(bool(p0.get("is_achilles")), highlight_achilles)
                 lang_chip = (
                     f'<span class="lang-item" style="font-size:11.5px;">'
                     f'<span class="lang-dot" style="background:{esc(p0["color"])};"></span>'
-                    f'<span>{esc(p0["name"])}</span></span>'
+                    f'<span>{esc(p0["name"])}</span>{ach}</span>'
                 )
             cards.append(
                 f"""
@@ -2030,21 +2248,63 @@ def render_home(
           <div class="top-repos-grid">{"".join(cards)}</div>
         </div>
         """
-
-    if repos:
-        rows = "".join(_render_repo_row(r, show_owner=True, highlight_achilles=highlight_achilles) for r in repos)
-        repos_html = f'<div class="repo-list">{rows}</div>'
     else:
-        repos_html = """
-        <div class="card empty-state">
-          <p style="font-size:14px;color:var(--text);margin:0 0 6px;">No repositories found.</p>
-          <p style="margin:0 0 16px;font-size:13px;">Create a new repository or import an existing Git URL.</p>
+        top3_html = '<div class="card empty-state">No public repositories hosted yet.</div>'
+
+    # Signed-out homepage: compact welcome bar + monthly strip + Top 3 Repositories (no All Repos dump, no Orgs sidebar)
+    if not user:
+        welcome_bar = f"""
+        <div class="quick-actions-bar">
+          <div style="font-size:13px;color:var(--text-secondary);">
+            <strong style="color:var(--text);">AchillesHub</strong> &middot; Self-hosted Git forge over Smart HTTP.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <a class="btn btn-sm btn-primary" href="/login">Sign in</a>
+            <a class="btn btn-sm" href="/orgs">{ICON_ORG} Organizations</a>
+            <a class="btn btn-sm" href="/monthly">{ICON_AWARD} Repo of the Month</a>
+            <a class="btn btn-sm" href="/search">{ICON_SEARCH} Search</a>
+          </div>
+        </div>
+        """
+        body = f"""
+        {welcome_bar}
+        {monthly_strip}
+        {top3_html}
+        """
+        return render_page("Explore", body, user=None, query=query, prefs=prefs, active_nav="home")
+
+    # Signed-in homepage: Main = Your Repositories + Top 3 Repositories; Sidebar = Your & Followed Organizations
+    mine = [r for r in repos if r["owner"].lower() == user["username"].lower()]
+    if mine:
+        my_rows = "".join(_render_repo_row(r, show_owner=False, highlight_achilles=highlight_achilles) for r in mine[:8])
+        my_list_html = f'<div class="repo-list">{my_rows}</div>'
+    else:
+        my_list_html = """
+        <div class="card empty-state" style="padding:24px 18px;">
+          <p style="margin:0 0 12px;font-size:13px;">You don&rsquo;t have any repositories yet.</p>
           <div style="display:flex;gap:8px;justify-content:center;">
             <a class="btn btn-sm btn-primary" href="/new">New repository</a>
             <a class="btn btn-sm" href="/import">Import</a>
           </div>
         </div>
         """
+
+    your_repos_html = f"""
+    <div style="margin-bottom:20px;">
+      <div class="page-toolbar" style="margin-bottom:10px;">
+        <div class="page-title-row">
+          <h1>Your Repositories</h1>
+          <span class="count-badge">{len(mine)}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
+          <a class="btn btn-sm" href="/import">Import</a>
+          {f'<a class="btn btn-sm btn-ghost" href="/{quote(user["username"])}?tab=repositories">View all</a>' if len(mine) > 8 else ''}
+        </div>
+      </div>
+      {my_list_html}
+    </div>
+    """
 
     org_rows = "".join(
         f'<div style="padding:8px 0;border-bottom:1px solid var(--border);">'
@@ -2071,34 +2331,92 @@ def render_home(
         """
 
     body = f"""
-    {quick_actions}
     {monthly_strip}
-    {top3_html}
     <div class="grid-main">
       <div>
         {your_repos_html}
-        <div class="page-toolbar" style="margin-bottom:10px;">
-          <div class="page-title-row">
-            <h1>{"Search Results" if query else "All Repositories"}</h1>
-            <span class="count-badge">{len(repos)}</span>
-          </div>
-        </div>
-        {repos_html}
+        {top3_html}
       </div>
       <aside>
         <div class="sidebar-section">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-            <h3 class="sidebar-title" style="margin:0;">Organizations</h3>
+            <h3 class="sidebar-title" style="margin:0;">Your &amp; Followed Organizations</h3>
             <a href="/orgs/new" style="font-size:11.5px;color:var(--text-secondary);">+ New org</a>
           </div>
-          {org_rows or '<p style="color:var(--text-muted);font-size:12.5px;margin:0;">None</p>'}
-          <div style="margin-top:8px;"><a href="/orgs" style="font-size:12px;color:var(--text-secondary);">Browse all organizations &rarr;</a></div>
+          {org_rows or '<p style="color:var(--text-muted);font-size:12.5px;margin:0;">You aren&rsquo;t following any organizations yet.</p>'}
+          <div style="margin-top:8px;"><a href="/orgs" style="font-size:12px;color:var(--text-secondary);">Browse organizations &rarr;</a></div>
         </div>
         {ach_sidebar}
       </aside>
     </div>
     """
     return render_page("Explore", body, user=user, query=query, prefs=prefs, active_nav="home")
+
+
+def _render_contributions_heatmap(contributions: dict[str, int]) -> str:
+    today = datetime.now(timezone.utc).date()
+    # Align grid to 52 weeks ending on the Saturday of the current week (GitHub-style Sunday..Saturday rows)
+    days_since_sun = (today.weekday() + 1) % 7  # Sun=0, Mon=1, ..., Sat=6
+    end_sunday = today - timedelta(days=days_since_sun)
+    start_sunday = end_sunday - timedelta(weeks=51)
+
+    total = sum(contributions.values())
+    max_val = max(contributions.values()) if contributions else 0
+
+    def _level(c: int) -> int:
+        if c <= 0:
+            return 0
+        if max_val <= 4:
+            return min(c, 4)
+        ratio = c / max_val
+        if ratio <= 0.25:
+            return 1
+        if ratio <= 0.5:
+            return 2
+        if ratio <= 0.75:
+            return 3
+        return 4
+
+    cols_html: list[str] = []
+    cur = start_sunday
+    for _ in range(52):
+        cells: list[str] = []
+        for _d in range(7):
+            if cur > today:
+                cells.append('<span class="contrib-cell" style="opacity:0.25;"></span>')
+            else:
+                iso = cur.isoformat()
+                cnt = int(contributions.get(iso, 0))
+                lvl = _level(cnt)
+                cls = f"contrib-cell contrib-l{lvl}" if lvl > 0 else "contrib-cell"
+                lbl = f"{cnt} contribution" if cnt == 1 else f"{cnt} contributions"
+                cells.append(f'<span class="{cls}" title="{lbl} on {iso}"></span>')
+            cur += timedelta(days=1)
+        cols_html.append(f'<div class="contrib-col">{"".join(cells)}</div>')
+
+    total_lbl = f"{total} contribution" if total == 1 else f"{total} contributions"
+    return f"""
+    <div>
+      <h2 class="section-label">{total_lbl} in the last year</h2>
+      <div class="contrib-card">
+        <div class="contrib-scroll">
+          <div class="contrib-grid">{"".join(cols_html)}</div>
+        </div>
+        <div class="contrib-footer">
+          <span>Commit activity across repositories</span>
+          <span class="contrib-legend">
+            <span>Less</span>
+            <span class="contrib-cell"></span>
+            <span class="contrib-cell contrib-l1"></span>
+            <span class="contrib-cell contrib-l2"></span>
+            <span class="contrib-cell contrib-l3"></span>
+            <span class="contrib-cell contrib-l4"></span>
+            <span>More</span>
+          </span>
+        </div>
+      </div>
+    </div>
+    """
 
 
 def render_owner_profile(
@@ -2109,18 +2427,195 @@ def render_owner_profile(
     user: dict[str, Any] | None,
     highlight_achilles: bool = False,
     org_data: dict[str, Any] | None = None,
+    user_data: dict[str, Any] | None = None,
     flash: str = "",
     prefs: dict[str, Any] | None = None,
     profile_readme: dict[str, str] | None = None,
+    is_following: bool = False,
+    follower_count: int = 0,
+    following_count: int = 0,
+    followed_orgs: list[dict[str, Any]] | None = None,
+    contributions: dict[str, int] | None = None,
+    active_tab: str = "overview",
 ) -> str:
-    badge = '<span class="pill">Organization</span>' if is_org else '<span class="pill">User</span>'
+    flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
+
     if repos:
         rows = "".join(_render_repo_row(r, show_owner=False, highlight_achilles=highlight_achilles) for r in repos)
         list_html = f'<div class="repo-list">{rows}</div>'
     else:
         list_html = '<div class="card empty-state">No visible repositories under this account yet.</div>'
 
+    readme_html = ""
+    if profile_readme:
+        pr_repo = profile_readme["repo"]
+        pr_ref = profile_readme["ref"]
+        pr_path = profile_readme["path"]
+        rendered_md = render_markdown(profile_readme["content"])
+        edit_btn = (
+            f'<a class="btn btn-sm" href="/{quote(owner_name)}/{quote(pr_repo)}/edit/{quote(pr_ref)}/{pr_path}">{ICON_EDIT} Edit</a>'
+            if user
+            else ""
+        )
+        readme_html = f"""
+        <div class="card" style="margin-bottom:18px;">
+          <div class="blob-header">
+            <span class="blob-meta">
+              {ICON_FILE}
+              <a href="/{quote(owner_name)}/{quote(pr_repo)}/blob/{quote(pr_ref)}/{pr_path}" style="color:var(--text-secondary);">{esc(pr_repo)}/{esc(pr_path)}</a>
+            </span>
+            {edit_btn}
+          </div>
+          <div class="markdown-body">{rendered_md}</div>
+        </div>
+        """
+
+    # ---- User Profile (GitHub-style 2-column layout) ----
+    if not is_org:
+        uinfo = user_data or {}
+        display_name = (uinfo.get("display_name") or "").strip() or owner_name
+        avatar_url = (uinfo.get("avatar_url") or "").strip()
+        initial = esc((owner_name[:1] or "U").upper())
+        if avatar_url:
+            avatar_html = f'<div class="profile-avatar"><img class="profile-avatar-img" src="{esc(avatar_url)}" alt="{esc(owner_name)}"></div>'
+        else:
+            avatar_html = f'<div class="profile-avatar">{initial}</div>'
+
+        is_self = bool(user and user["username"].lower() == owner_name.lower())
+        follow_btn_html = ""
+        if user and not is_self:
+            f_cls = "btn" if is_following else "btn btn-primary"
+            f_lbl = "Following" if is_following else "Follow"
+            follow_btn_html = f"""
+            <form method="post" action="/{quote(owner_name)}/follow" style="margin:0;">
+              <button class="{f_cls}" type="submit" style="width:100%;">{f_lbl}</button>
+            </form>
+            """
+
+        bio_html = f'<p style="margin:0;color:var(--text-secondary);font-size:13px;line-height:1.5;">{esc(description)}</p>' if description else ""
+        flw_lbl = "follower" if follower_count == 1 else "followers"
+        stats_html = (
+            f'<div class="profile-stats">'
+            f'{ICON_PEOPLE}'
+            f'<span><strong class="num">{follower_count}</strong> {flw_lbl}</span>'
+            f'<span>&middot;</span>'
+            f'<span><strong class="num">{following_count}</strong> following</span>'
+            f"</div>"
+        )
+
+        orgs_block = ""
+        f_orgs = followed_orgs or []
+        if f_orgs:
+            tiles = "".join(
+                f'<a class="profile-org-tile" href="/{quote(o["name"])}" title="{esc(o.get("display_name") or o["name"])}">'
+                f'{esc((o["name"][:2] or "O").upper())}'
+                f"</a>"
+                for o in f_orgs
+            )
+            orgs_block = f"""
+            <div style="border-top:1px solid var(--border);padding-top:12px;">
+              <h3 class="sidebar-title">Organizations</h3>
+              <div class="profile-org-grid">{tiles}</div>
+            </div>
+            """
+
+        tab_mode = "repositories" if active_tab == "repositories" else "overview"
+        tabs_html = f"""
+        <nav class="profile-tabs" aria-label="Profile sections">
+          <a class="profile-tab {'active' if tab_mode == 'overview' else ''}" href="/{quote(owner_name)}">{ICON_HOME}<span>Overview</span></a>
+          <a class="profile-tab {'active' if tab_mode == 'repositories' else ''}" href="/{quote(owner_name)}?tab=repositories">{ICON_REPO}<span>Repositories</span><span class="tab-count">{len(repos)}</span></a>
+        </nav>
+        """
+
+        if tab_mode == "repositories":
+            right_content = list_html
+        else:
+            # Pinned (top 6 repos by stars + forks + recency)
+            ranked = sorted(
+                repos,
+                key=lambda r: (
+                    int(r.get("star_count") or 0) * 3 + int(r.get("fork_count") or 0) * 2,
+                    str(r.get("last_synced_at") or r.get("created_at") or ""),
+                    int(r.get("id") or 0),
+                ),
+                reverse=True,
+            )
+            pinned_html = ""
+            if ranked:
+                p_cards: list[str] = []
+                for r in ranked[:6]:
+                    href = f"/{quote(r['owner'])}/{quote(r['name'])}"
+                    vis = '<span class="pill">Private</span>' if r["is_private"] else '<span class="pill">Public</span>'
+                    r_langs = r.get("languages") or []
+                    lang_chip = ""
+                    if r_langs:
+                        p0 = r_langs[0]
+                        ach = _achilles_badge(bool(p0.get("is_achilles")), highlight_achilles)
+                        lang_chip = (
+                            f'<span class="lang-item" style="font-size:11.5px;">'
+                            f'<span class="lang-dot" style="background:{esc(p0["color"])};"></span>'
+                            f'<span>{esc(p0["name"])}</span>{ach}</span>'
+                        )
+                    p_cards.append(
+                        f"""
+                        <div class="pinned-card">
+                          <div>
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                              <a href="{href}" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px;min-width:0;">
+                                {ICON_REPO}
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{esc(r['name'])}</span>
+                              </a>
+                              {vis}
+                            </div>
+                            <div class="org-desc-clamp" style="margin-top:6px;">{esc(r.get('description') or 'No description provided.')}</div>
+                          </div>
+                          <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text-secondary);">
+                            {lang_chip}
+                            <span class="stat-chip">{ICON_STAR}{int(r.get('star_count') or 0)}</span>
+                            <span class="stat-chip">{ICON_FORK}{int(r.get('fork_count') or 0)}</span>
+                          </div>
+                        </div>
+                        """
+                    )
+                pinned_html = f"""
+                <div>
+                  <h2 class="section-label">Pinned</h2>
+                  <div class="pinned-grid">{"".join(p_cards)}</div>
+                </div>
+                """
+            else:
+                pinned_html = '<div class="card empty-state" style="margin-bottom:18px;">No public repositories yet.</div>'
+
+            heatmap_html = _render_contributions_heatmap(contributions or {})
+            right_content = f"{readme_html}{pinned_html}{heatmap_html}"
+
+        body = f"""
+        {flash_html}
+        <div class="profile-layout">
+          <aside class="profile-sidebar">
+            {avatar_html}
+            <div class="profile-names">
+              <h1>{esc(display_name)}</h1>
+              <div class="profile-handle">{esc(owner_name)}</div>
+            </div>
+            {bio_html}
+            {follow_btn_html}
+            {stats_html}
+            {orgs_block}
+          </aside>
+          <div>
+            {tabs_html}
+            {right_content}
+          </div>
+        </div>
+        """
+        return render_page(owner_name, body, user=user, prefs=prefs)
+
+    # ---- Organization Profile ----
+    badge = '<span class="pill">Organization</span>'
     meta_bits: list[str] = []
+    flw_lbl = "follower" if follower_count == 1 else "followers"
+    meta_bits.append(f'<span class="stat-chip">{ICON_PEOPLE}<span class="num">{follower_count}</span> {flw_lbl}</span>')
     if org_data:
         if org_data.get("website"):
             w = org_data["website"]
@@ -2138,40 +2633,32 @@ def render_owner_profile(
     )
 
     org_actions = ""
-    if is_org and org_data:
+    if user:
+        f_cls = "btn btn-sm" if is_following else "btn btn-sm btn-primary"
+        f_lbl = "Following" if is_following else "Follow"
+        follow_form = f"""
+        <form method="post" action="/{quote(owner_name)}/follow" style="margin:0;display:inline;">
+          <button class="{f_cls}" type="submit">{f_lbl}</button>
+        </form>
+        """
         sync_btn = ""
-        if org_data.get("github_org"):
+        if org_data and org_data.get("github_org"):
             sync_btn = f"""
             <form method="post" action="/{quote(owner_name)}/sync" style="margin:0;display:inline;">
               <button class="btn btn-sm" type="submit">{ICON_SYNC} Sync from GitHub</button>
             </form>
             """
         org_actions = f"""
+        {follow_form}
         {sync_btn}
         <a class="btn btn-sm" href="/{quote(owner_name)}/settings">{ICON_SETTINGS} Org Settings</a>
+        <a class="btn btn-sm" href="/import">Import</a>
+        <a class="btn btn-sm btn-primary" href="/new">New</a>
         """
 
-    flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
     desc_html = f'<p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">{esc(description)}</p>' if description else ""
     display = (org_data.get("display_name") if org_data else "") or owner_name
-    readme_html = ""
-    if profile_readme:
-        pr_repo = profile_readme["repo"]
-        pr_ref = profile_readme["ref"]
-        pr_path = profile_readme["path"]
-        rendered_md = render_markdown(profile_readme["content"])
-        readme_html = f"""
-        <div class="card" style="margin-bottom:18px;">
-          <div class="card-header">
-            <span style="display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:12px;">
-              {ICON_FILE}
-              <a href="/{quote(owner_name)}/{quote(pr_repo)}/blob/{quote(pr_ref)}/{pr_path}" style="color:var(--text-secondary);">{esc(pr_repo)}/{esc(pr_path)}</a>
-            </span>
-            <a class="btn btn-sm" href="/{quote(owner_name)}/{quote(pr_repo)}/edit/{quote(pr_ref)}/{pr_path}">Edit</a>
-          </div>
-          <div class="readme-body">{rendered_md}</div>
-        </div>
-        """
+
     body = f"""
     {flash_html}
     <div class="page-toolbar">
@@ -2182,8 +2669,6 @@ def render_owner_profile(
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         {org_actions}
-        <a class="btn btn-sm" href="/import">Import</a>
-        <a class="btn btn-sm btn-primary" href="/new">New</a>
       </div>
     </div>
     {desc_html}
@@ -2191,7 +2676,7 @@ def render_owner_profile(
     {readme_html}
     {list_html}
     """
-    return render_page(owner_name, body, user=user, prefs=prefs, active_nav="orgs" if is_org else "")
+    return render_page(owner_name, body, user=user, prefs=prefs, active_nav="orgs")
 
 
 def render_repo_tree(
@@ -2782,6 +3267,11 @@ def render_pr_detail(
 
 
 def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
+    github_tab = (
+        f'<a class="settings-tab {"active" if active_tab == "github" else ""}" href="/settings/github">GitHub Sync</a>'
+        if user
+        else ""
+    )
     tokens_tab = (
         f'<a class="settings-tab {"active" if active_tab == "tokens" else ""}" href="/settings/tokens">Access Tokens</a>'
         if user
@@ -2790,7 +3280,7 @@ def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
     return f"""
     <div class="settings-tabs">
       <a class="settings-tab {'active' if active_tab == 'prefs' else ''}" href="/settings">Preferences</a>
-      <a class="settings-tab {'active' if active_tab == 'github' else ''}" href="/settings/github">GitHub Sync</a>
+      {github_tab}
       {tokens_tab}
     </div>
     """
@@ -2987,10 +3477,22 @@ def render_import_page(orgs: list[dict[str, Any]], user: dict[str, Any] | None, 
     return render_page("Import repository", body, user=user, prefs=prefs, active_nav="import")
 
 
-def render_login_page(error: str = "", prefs: dict[str, Any] | None = None) -> str:
+def render_login_page(
+    error: str = "",
+    prefs: dict[str, Any] | None = None,
+    github_oauth_enabled: bool = False,
+) -> str:
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
+    gh_oauth_btn = ""
+    if github_oauth_enabled:
+        gh_oauth_btn = f"""
+        <a class="btn" href="/auth/github" style="width:100%;margin-bottom:4px;">
+          {ICON_GITHUB}
+          <span>Continue with GitHub</span>
+        </a>
+        """
     body = f"""
-    <div class="card form-card" style="max-width:400px;">
+    <div class="card form-card" style="max-width:420px;">
       <h2 style="margin:0 0 14px;font-size:16px;">Sign in to AchillesHub</h2>
       {err_html}
       <form method="post" action="/login">
@@ -2998,6 +3500,22 @@ def render_login_page(error: str = "", prefs: dict[str, Any] | None = None) -> s
         <div class="field"><label>Password</label><input type="password" name="password" required></div>
         <button class="btn btn-primary" style="width:100%;" type="submit">Sign in</button>
       </form>
+      <div class="auth-divider"><span>or</span></div>
+      {gh_oauth_btn}
+      <details class="gh-token-details">
+        <summary>{ICON_GITHUB}<span>Sign in with GitHub token</span></summary>
+        <div class="gh-token-body">
+          <p style="margin:0 0 10px;font-size:12px;color:var(--text-secondary);">
+            Paste a GitHub personal access token or run <code>gh auth token</code> to sign in with your GitHub identity.
+          </p>
+          <form method="post" action="/auth/github-token">
+            <div class="field" style="margin-bottom:10px;">
+              <input type="password" name="github_token" required placeholder="ghp_... or gho_..." autocomplete="off">
+            </div>
+            <button class="btn" style="width:100%;" type="submit">Verify &amp; sign in</button>
+          </form>
+        </div>
+      </details>
       <p style="margin:14px 0 0;font-size:12.5px;color:var(--text-secondary);text-align:center;">
         New here? <a href="/register">Create an account</a>
       </p>

@@ -292,6 +292,21 @@ def list_commits(repo_path: str, ref: str, limit: int = 30) -> list[dict[str, An
     return commits
 
 
+def collect_commit_dates(repo_path: str, since_date: str) -> dict[str, int]:
+    """Return a {YYYY-MM-DD: count} map of commits in `repo_path` on or after `since_date`."""
+    if not os.path.isdir(repo_path) or is_empty_repo(repo_path):
+        return {}
+    proc = _run_git(repo_path, ["log", "--all", f"--since={since_date}", "--format=%cs"])
+    if proc.returncode != 0:
+        return {}
+    counts: dict[str, int] = {}
+    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
+        d = line.strip()
+        if len(d) == 10 and d[4] == "-" and d[7] == "-":
+            counts[d] = counts.get(d, 0) + 1
+    return counts
+
+
 def get_commit_detail(repo_path: str, sha: str) -> dict[str, Any] | None:
     fmt = "%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%P%x1f%s%x1f%b"
     proc = _run_git(repo_path, ["show", "--no-patch", f"--format={fmt}", sha])

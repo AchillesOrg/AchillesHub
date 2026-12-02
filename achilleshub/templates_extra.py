@@ -59,12 +59,13 @@ def render_orgs_list(
               <div class="repo-row-meta">
                 <span class="num">{rc_lbl}</span>
                 <span style="color:var(--text-muted);">{synced_txt}</span>
-                <a class="btn btn-sm" href="/{quote(o['name'])}/settings">Settings</a>
+                {f'<a class="btn btn-sm" href="/{quote(o["name"])}/settings">Settings</a>' if user else ''}
               </div>
             </div>
             """
         )
 
+    new_org_btn = f'<a class="btn btn-sm btn-primary" href="/orgs/new">{ICON_PLUS} New Organization</a>' if user else ""
     body = f"""
     <div class="page-toolbar">
       <div class="page-title-row">
@@ -72,7 +73,7 @@ def render_orgs_list(
         <h1>Organizations</h1>
         <span class="count-badge">{len(orgs)}</span>
       </div>
-      <a class="btn btn-sm btn-primary" href="/orgs/new">{ICON_PLUS} New Organization</a>
+      {new_org_btn}
     </div>
     <div class="repo-list">
       {"".join(rows) if rows else '<div class="empty-state">No organizations yet.</div>'}
@@ -190,6 +191,9 @@ def render_github_settings_page(
     webhook_url: str,
     orgs: list[dict[str, Any]],
     synced_count: int,
+    oauth_client_id: str = "",
+    oauth_secret_set: bool = False,
+    oauth_callback_url: str = "",
     flash: str = "",
     error: str = "",
     prefs: dict[str, Any] | None = None,
@@ -204,6 +208,7 @@ def render_github_settings_page(
         tok_status = '<span class="pill">Not configured</span> <span style="font-size:12.5px;color:var(--text-secondary);">Public repos can still be pulled; add a token for private repos &amp; push-back.</span>'
 
     wh_status = '<span class="pill pill-open">Secret set</span>' if webhook_secret_set else '<span class="pill">No secret</span>'
+    oauth_status = '<span class="pill pill-open">Secret set</span>' if oauth_secret_set else '<span class="pill">Not set</span>'
 
     org_buttons = []
     for o in orgs:
@@ -252,6 +257,22 @@ def render_github_settings_page(
           <div class="field">
             <label>Periodic sync interval (minutes, 0 to disable)</label>
             <input type="text" name="sync_interval_minutes" value="{esc(sync_interval)}" placeholder="5">
+          </div>
+          <div style="height:1px;background:var(--border);margin:16px 0;"></div>
+          <h3 style="margin:0 0 6px;font-size:13.5px;">GitHub OAuth Sign-In (Optional)</h3>
+          <p style="margin:0 0 12px;font-size:12px;color:var(--text-secondary);">
+            Enable one-click &ldquo;Continue with GitHub&rdquo; on <code>/login</code>. Callback URL: <code>{esc(oauth_callback_url or '/auth/github/callback')}</code>
+          </p>
+          <div class="field">
+            <label>OAuth App Client ID</label>
+            <input type="text" name="github_oauth_client_id" value="{esc(oauth_client_id)}" placeholder="Ov23li... (or set ACHILLESHUB_GH_CLIENT_ID)">
+          </div>
+          <div class="field">
+            <label>OAuth App Client Secret {oauth_status}</label>
+            <input type="password" name="github_oauth_client_secret" value="" autocomplete="new-password" placeholder="Leave blank to keep existing secret">
+            <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-weight:400;font-size:12px;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" name="clear_oauth_secret" value="1"> Clear stored OAuth client secret
+            </label>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
             <button class="btn btn-primary" type="submit">Save GitHub settings</button>

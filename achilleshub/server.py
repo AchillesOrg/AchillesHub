@@ -6,12 +6,16 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 
 from . import __version__
 from .auth import (
@@ -27,6 +31,7 @@ from .auth import (
 from .db import Database, current_month_str
 from .git_ops import (
     archive_repo,
+    collect_commit_dates,
     commit_file_to_bare_repo,
     compare_branches,
     compute_repo_languages,
@@ -423,7 +428,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if path == "/":
             q = (qs.get("q") or [""])[0].strip()
             repos = self._enrich_repos(self.db.list_repos(include_private=user is not None, query=q))
-            orgs = self.db.list_orgs(include_private_counts=user is not None)
+            orgs = (
+                self.db.list_followed_orgs(user["id"], include_private_counts=True)
+                if user is not None
+                else []
+            )
             # Current month leader (if any votes exist)
             month = current_month_str()
             vote_counts = self.db.get_monthly_vote_counts(month)
@@ -498,6 +507,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/orgs/new":
+            if not user:
+                self._redirect("/login")
+                return
             self._send_html(render_new_org_page(user=user, prefs=prefs))
             return
 
@@ -507,11 +519,43 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/settings/github":
+            if not user:
+                self._redirect("/login")
+                return
             self._render_github_settings(user, prefs, flash=(qs.get("flash") or [""])[0], error=(qs.get("error") or [""])[0])
             return
 
         if path == "/login":
-            self._send_html(render_login_page(prefs=prefs))
+            oauth_enabled = bool(self._github_oauth_creds()[0])
+            self._send_html(render_login_page(prefs=prefs, github_oauth_enabled=oauth_enabled))
+            return
+
+        if path == "/auth/github":
+            client_id, _ = self._github_oauth_creds()
+            if not client_id:
+                self._send_html(
+                    render_login_page(
+                        "GitHub OAuth is not configured on this server yet. Use 'Sign in with GitHub token' below or set ACHILLESHUB_GH_CLIENT_ID / ACHILLESHUB_GH_CLIENT_SECRET.",
+                        prefs=prefs,
+                        github_oauth_enabled=False,
+                    ),
+                    status=400,
+                )
+                return
+            state = secrets.token_hex(16)
+            cb = f"{self._external_base_url()}/auth/github/callback"
+            gh_url = (
+                "https://github.com/login/oauth/authorize?"
+                f"client_id={quote(client_id)}&redirect_uri={quote(cb)}&scope=read%3Auser&state={state}"
+            )
+            self._redirect(
+                gh_url,
+                extra_headers=[("Set-Cookie", f"ach_oauth_state={state}; Path=/; HttpOnly; Max-Age=600; SameSite=Lax")],
+            )
+            return
+
+        if path == "/auth/github/callback":
+            self._handle_github_oauth_callback(qs, prefs)
             return
 
         if path == "/register":
@@ -526,6 +570,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/import":
+            if not user:
+                self._redirect("/login")
+                return
             self._send_html(render_import_page(self.db.list_orgs(), user, prefs=prefs))
             return
 
@@ -546,12 +593,16 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 highlight_achilles=highlight_achilles,
                 flash=(qs.get("flash") or [""])[0],
                 prefs=prefs,
+                tab=(qs.get("tab") or ["overview"])[0],
             )
             return
 
         if len(parts) == 2 and parts[1] == "settings":
             org = self.db.get_org(parts[0])
             if org and not self.db.get_repo(parts[0], "settings"):
+                if not user:
+                    self._redirect("/login")
+                    return
                 self._send_html(
                     render_org_settings_page(
                         org,
@@ -579,6 +630,161 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
         self._send_404()
 
+    def _github_oauth_creds(self) -> tuple[str, str]:
+        cid = os.environ.get("ACHILLESHUB_GH_CLIENT_ID", "").strip() or self.db.get_setting("github_oauth_client_id", "").strip()
+        csec = os.environ.get("ACHILLESHUB_GH_CLIENT_SECRET", "").strip() or self.db.get_setting("github_oauth_client_secret", "").strip()
+        return cid, csec
+
+    def _login_or_create_github_user(
+        self,
+        gh_login: str,
+        display_name: str = "",
+        avatar_url: str = "",
+        bio: str = "",
+        clear_oauth_state: bool = False,
+    ) -> None:
+        raw_login = (gh_login or "").strip()
+        try:
+            username = validate_slug(raw_login, "username")
+        except ValueError:
+            cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw_login).strip(".-") or "gh-user"
+            username = validate_slug(cleaned[:39], "username")
+        u = self.db.get_user_by_username(username)
+        if not u:
+            if self.db.get_org(username):
+                suffix = 1
+                while self.db.get_user_by_username(f"{username}-gh{suffix}") or self.db.get_org(f"{username}-gh{suffix}"):
+                    suffix += 1
+                username = f"{username}-gh{suffix}"
+            is_admin = self.db.count_users() == 0
+            u = self.db.create_user(
+                username,
+                hash_password(secrets.token_urlsafe(32)),
+                email="",
+                is_admin=is_admin,
+                bio=bio,
+                display_name=display_name or username,
+                avatar_url=avatar_url,
+            )
+        else:
+            updates: dict[str, str] = {}
+            if avatar_url and not (u.get("avatar_url") or "").strip():
+                updates["avatar_url"] = avatar_url
+            if display_name and not (u.get("display_name") or "").strip():
+                updates["display_name"] = display_name
+            if bio and not (u.get("bio") or "").strip():
+                updates["bio"] = bio
+            if updates:
+                self.db.update_user_profile(u["id"], **updates)
+        sess = create_user_session(self.db, u["id"])
+        extra_hdrs: list[tuple[str, str]] = []
+        if clear_oauth_state:
+            extra_hdrs.append(("Set-Cookie", "ach_oauth_state=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"))
+        extra_hdrs.append(("Set-Cookie", f"{SESSION_COOKIE_NAME}={sess}; Path=/; HttpOnly; SameSite=Lax"))
+        self._redirect("/", extra_hdrs)
+
+    def _handle_github_oauth_callback(self, qs: dict[str, list[str]], prefs: dict[str, Any]) -> None:
+        client_id, client_secret = self._github_oauth_creds()
+        oauth_enabled = bool(client_id)
+        if not client_id or not client_secret:
+            self._send_html(
+                render_login_page("GitHub OAuth is not configured on this server.", prefs=prefs, github_oauth_enabled=False),
+                status=400,
+            )
+            return
+
+        if qs.get("error"):
+            err_desc = (qs.get("error_description") or qs.get("error") or ["OAuth cancelled"])[0]
+            self._send_html(
+                render_login_page(f"GitHub sign-in failed: {err_desc}", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                status=400,
+            )
+            return
+
+        state = (qs.get("state") or [""])[0].strip()
+        code = (qs.get("code") or [""])[0].strip()
+        cookie_state = ""
+        cookie_hdr = self.headers.get("Cookie")
+        if cookie_hdr:
+            c = SimpleCookie()
+            try:
+                c.load(cookie_hdr)
+                m = c.get("ach_oauth_state")
+                if m:
+                    cookie_state = m.value.strip()
+            except Exception:
+                pass
+        if not state or not cookie_state or not secrets.compare_digest(state, cookie_state):
+            self._send_html(
+                render_login_page("Invalid or expired OAuth state. Please try signing in again.", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                status=400,
+            )
+            return
+        if not code:
+            self._send_html(
+                render_login_page("Missing authorization code from GitHub.", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                status=400,
+            )
+            return
+
+        cb = f"{self._external_base_url()}/auth/github/callback"
+        form_bytes = urlencode(
+            {
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code": code,
+                "redirect_uri": cb,
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            "https://github.com/login/oauth/access_token",
+            data=form_bytes,
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "User-Agent": f"AchillesHub/{__version__}",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                tok_data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except Exception as exc:
+            self._send_html(
+                render_login_page(f"Failed to exchange GitHub OAuth code: {exc}", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                status=502,
+            )
+            return
+
+        access_token = str(tok_data.get("access_token") or "").strip() if isinstance(tok_data, dict) else ""
+        if not access_token:
+            err_msg = str(tok_data.get("error_description") or tok_data.get("error") or "no access token returned") if isinstance(tok_data, dict) else "unauthorized"
+            self._send_html(
+                render_login_page(f"GitHub OAuth error: {err_msg}", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                status=401,
+            )
+            return
+
+        who = github_whoami(access_token)
+        if not who.get("ok") or not who.get("login"):
+            self._send_html(
+                render_login_page(
+                    f"GitHub profile lookup failed: {who.get('error', 'unauthorized')}",
+                    prefs=prefs,
+                    github_oauth_enabled=oauth_enabled,
+                ),
+                status=401,
+            )
+            return
+
+        self._login_or_create_github_user(
+            who["login"],
+            who.get("name", ""),
+            avatar_url=who.get("avatar_url", ""),
+            bio=who.get("bio", ""),
+            clear_oauth_state=True,
+        )
+
     def _render_github_settings(
         self,
         user: dict[str, Any] | None,
@@ -592,6 +798,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         wh_secret = self.db.get_setting("github_webhook_secret", "")
         interval = self.db.get_setting("sync_interval_minutes", "5")
         webhook_url = f"{self._external_base_url()}/api/webhooks/github"
+        oauth_client_id = self.db.get_setting("github_oauth_client_id", "")
+        oauth_secret_set = bool(os.environ.get("ACHILLESHUB_GH_CLIENT_SECRET", "").strip() or self.db.get_setting("github_oauth_client_secret", "").strip())
+        oauth_callback_url = f"{self._external_base_url()}/auth/github/callback"
         orgs = self.db.list_orgs()
         synced_count = len(self.db.list_synced_repos())
         self._send_html(
@@ -605,6 +814,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 webhook_url=webhook_url,
                 orgs=orgs,
                 synced_count=synced_count,
+                oauth_client_id=oauth_client_id,
+                oauth_secret_set=oauth_secret_set,
+                oauth_callback_url=oauth_callback_url,
                 flash=flash,
                 error=error,
                 prefs=prefs,
@@ -775,7 +987,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             password = form.get("password", "")
             u = self.db.get_user_by_username(username)
             if not u or not verify_password(password, u["password_hash"]):
-                self._send_html(render_login_page("Invalid username or password.", prefs=prefs), status=401)
+                oauth_enabled = bool(self._github_oauth_creds()[0])
+                self._send_html(
+                    render_login_page("Invalid username or password.", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                    status=401,
+                )
                 return
             sess = create_user_session(self.db, u["id"])
             self._redirect("/", [("Set-Cookie", f"{SESSION_COOKIE_NAME}={sess}; Path=/; HttpOnly; SameSite=Lax")])
@@ -852,7 +1068,39 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/auth/github-token":
+            form = self._parse_form()
+            gh_tok = form.get("github_token", "").strip()
+            oauth_enabled = bool(self._github_oauth_creds()[0])
+            if not gh_tok:
+                self._send_html(
+                    render_login_page("Please paste a valid GitHub token.", prefs=prefs, github_oauth_enabled=oauth_enabled),
+                    status=400,
+                )
+                return
+            who = github_whoami(gh_tok)
+            if not who.get("ok") or not who.get("login"):
+                self._send_html(
+                    render_login_page(
+                        f"GitHub token verification failed: {who.get('error', 'unauthorized')}",
+                        prefs=prefs,
+                        github_oauth_enabled=oauth_enabled,
+                    ),
+                    status=401,
+                )
+                return
+            self._login_or_create_github_user(
+                who["login"],
+                who.get("name", ""),
+                avatar_url=who.get("avatar_url", ""),
+                bio=who.get("bio", ""),
+            )
+            return
+
         if path == "/settings/github":
+            if not user:
+                self._redirect("/login")
+                return
             form = self._parse_form()
             if form.get("clear_github_token") == "1":
                 self.db.delete_setting("github_token")
@@ -863,6 +1111,17 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 self.db.delete_setting("github_webhook_secret")
             elif form.get("github_webhook_secret", "").strip():
                 self.db.set_setting("github_webhook_secret", form["github_webhook_secret"].strip())
+
+            if "github_oauth_client_id" in form:
+                cid_val = form.get("github_oauth_client_id", "").strip()
+                if cid_val:
+                    self.db.set_setting("github_oauth_client_id", cid_val)
+                else:
+                    self.db.delete_setting("github_oauth_client_id")
+            if form.get("clear_oauth_secret") == "1":
+                self.db.delete_setting("github_oauth_client_secret")
+            elif form.get("github_oauth_client_secret", "").strip():
+                self.db.set_setting("github_oauth_client_secret", form["github_oauth_client_secret"].strip())
 
             interval_raw = form.get("sync_interval_minutes", "").strip()
             if interval_raw:
@@ -885,6 +1144,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/settings/github/sync-all":
+            if not user:
+                self._redirect("/login")
+                return
             res = sync_all_repos(self.db, self.app.data_dir)
             if res.get("ok"):
                 msg = f"Synced {res['count']} repository(s)."
@@ -917,6 +1179,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
         # 6. Organization POST routes
         if path == "/orgs/new":
+            if not user:
+                self._redirect("/login")
+                return
             form = self._parse_form()
             name = form.get("name", "").strip()
             display_name = form.get("display_name", "").strip()
@@ -928,7 +1193,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 name = validate_slug(name, "organization name")
                 if self.db.get_org(name) or self.db.get_user_by_username(name):
                     raise ValueError(f"Account or organization '{name}' already exists.")
-                self.db.create_org(
+                created_org = self.db.create_org(
                     name,
                     display_name=display_name or name,
                     description=description,
@@ -936,6 +1201,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     github_org=github_org,
                     sync_mode=sync_mode,
                 )
+                self.db.follow_org(user["id"], created_org["id"])
             except Exception as exc:
                 self._send_html(render_new_org_page(user, error=str(exc), prefs=prefs), status=400)
                 return
@@ -965,6 +1231,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/import":
+            if not user:
+                self._redirect("/login")
+                return
             form = self._parse_form()
             url = form.get("url", "").strip()
             owner = form.get("owner", "AchillesOrg").strip()
@@ -983,11 +1252,33 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._redirect(f"/{quote(owner)}/{quote(name)}")
             return
 
-        # 7. Org settings/sync and Repo POST routes
+        # 7. Org/User follow, Org settings/sync and Repo POST routes
         parts = [p for p in path.strip("/").split("/") if p]
+        if len(parts) == 2 and parts[1] == "follow":
+            if not self.db.get_repo(parts[0], "follow"):
+                if not user:
+                    self._redirect("/login")
+                    return
+                org = self.db.get_org(parts[0])
+                if org:
+                    self.db.toggle_org_follow(user["id"], org["id"])
+                    self._redirect(f"/{quote(org['name'])}")
+                    return
+                acct = self.db.get_user_by_username(parts[0])
+                if acct:
+                    if acct["id"] != user["id"]:
+                        self.db.toggle_user_follow(user["id"], acct["id"])
+                    self._redirect(f"/{quote(acct['username'])}")
+                    return
+                self._send_404()
+                return
+
         if len(parts) == 2 and parts[1] in ("settings", "sync"):
             org = self.db.get_org(parts[0])
             if org and not self.db.get_repo(parts[0], parts[1]):
+                if not user:
+                    self._redirect("/login")
+                    return
                 form = self._parse_form()
                 if parts[1] == "settings":
                     self.db.update_org(
@@ -1094,6 +1385,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         highlight_achilles: bool = False,
         flash: str = "",
         prefs: dict[str, Any] | None = None,
+        tab: str = "overview",
     ) -> None:
         org = self.db.get_org(owner)
         acct = self.db.get_user_by_username(owner)
@@ -1141,18 +1433,46 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                             break
                         except Exception:
                             pass
+
+        is_org = org is not None
+        if is_org:
+            is_following = self.db.is_following_org(user["id"] if user else None, org["id"])
+            follower_count = self.db.count_org_followers(org["id"])
+            following_count = 0
+            followed_orgs: list[dict[str, Any]] = []
+            contributions: dict[str, int] = {}
+        else:
+            is_following = self.db.is_following_user(user["id"] if user else None, acct["id"])
+            follower_count = self.db.count_user_followers(acct["id"])
+            following_count = self.db.count_user_following(acct["id"])
+            followed_orgs = self.db.list_followed_orgs(acct["id"], include_private_counts=user is not None)
+            contributions = {}
+            if tab != "repositories":
+                since_dt = (datetime.now(timezone.utc) - timedelta(days=365)).strftime("%Y-%m-%d")
+                for r in repos:
+                    rpath = repo_disk_path(self.app.data_dir, r["owner"], r["name"])
+                    for d, cnt in collect_commit_dates(rpath, since_dt).items():
+                        contributions[d] = contributions.get(d, 0) + cnt
+
         self._send_html(
             render_owner_profile(
                 canonical,
                 desc,
-                is_org=org is not None,
+                is_org=is_org,
                 repos=repos,
                 user=user,
                 highlight_achilles=highlight_achilles,
                 org_data=org,
+                user_data=acct,
                 flash=flash,
                 prefs=prefs,
                 profile_readme=profile_readme,
+                is_following=is_following,
+                follower_count=follower_count,
+                following_count=following_count,
+                followed_orgs=followed_orgs,
+                contributions=contributions,
+                active_tab=tab,
             )
         )
 
