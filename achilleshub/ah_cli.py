@@ -10,6 +10,8 @@ import locale
 import os
 import subprocess
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -849,12 +851,16 @@ def _draw_tui(stdscr: Any, state: TUIState, color_cache: dict[str, tuple[int, in
 
 
 def _run_curses_tui(host: str, token: str) -> int:
-    status, data = _api_request(host, "/api/repos", token=token)
-    if status != 200:
-        print(f"Error connecting to {host}: {data.get('error', f'HTTP {status}')}", file=sys.stderr)
-        return 1
+    result_box: dict[str, Any] = {"done": False, "status": 0, "data": {}}
 
-    state = TUIState(host=host, token=token, repos=data.get("repos") or [])
+    def _bg_fetch() -> None:
+        st, d = _api_request(host, "/api/repos", token=token)
+        result_box["status"] = st
+        result_box["data"] = d
+        result_box["done"] = True
+
+    loader = threading.Thread(target=_bg_fetch, daemon=True)
+    loader.start()
 
     def _loop(stdscr: Any) -> int:
         try:
@@ -867,6 +873,33 @@ def _run_curses_tui(host: str, token: str) -> int:
         except curses.error:
             pass
         stdscr.keypad(True)
+
+        # Instant loading animation while fetching /api/repos
+        spinner = "|/-\\"
+        frame = 0
+        stdscr.timeout(80)
+        while not result_box["done"]:
+            stdscr.erase()
+            h, w = stdscr.getmaxyx()
+            header = f" AchillesHub · {host} "
+            _safe_addstr(stdscr, 0, 0, header.ljust(max(0, w - 1)), curses.A_REVERSE | curses.A_BOLD)
+            msg = f"{spinner[frame % len(spinner)]} Loading repositories from {host}..."
+            _safe_addstr(stdscr, max(2, h // 2), max(1, (w - len(msg)) // 2), msg[: max(0, w - 2)], curses.A_BOLD)
+            _safe_addstr(stdscr, h - 1, 0, " q quit ".ljust(max(0, w - 1)), curses.A_REVERSE)
+            stdscr.refresh()
+            ch = stdscr.getch()
+            if ch in (ord("q"), ord("Q"), 27):
+                return 0
+            frame += 1
+
+        stdscr.timeout(-1)
+        if result_box["status"] != 200:
+            err = (result_box["data"] or {}).get("error", f"HTTP {result_box['status']}")
+            curses.endwin()
+            print(f"Error connecting to {host}: {err}", file=sys.stderr)
+            return 1
+
+        state = TUIState(host=host, token=token, repos=(result_box["data"] or {}).get("repos") or [])
         color_cache: dict[str, tuple[int, int]] = {}
 
         while True:

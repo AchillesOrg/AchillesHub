@@ -125,12 +125,35 @@ class AchillesHubApp:
         os.makedirs(self.data_dir, exist_ok=True)
         self.db = Database(os.path.join(self.data_dir, "achilleshub.db"))
 
+    def _repo_stat_sig(self, rpath: str) -> tuple[float, float, float]:
+        def _mt(p: str) -> float:
+            try:
+                return os.stat(p).st_mtime
+            except OSError:
+                return 0.0
+        return (
+            _mt(os.path.join(rpath, "HEAD")),
+            _mt(os.path.join(rpath, "refs", "heads")),
+            _mt(os.path.join(rpath, "packed-refs")),
+        )
+
     def repo_languages(self, repo: dict[str, Any]) -> list[dict[str, Any]]:
         rpath = repo_disk_path(self.data_dir, repo["owner"], repo["name"])
+        sig = self._repo_stat_sig(rpath)
+        cache = getattr(self, "_lang_cache", None)
+        if cache is None:
+            cache = {}
+            self._lang_cache = cache
+        cached = cache.get(rpath)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
         if is_empty_repo(rpath):
-            return []
-        ref = get_default_branch(rpath)
-        return compute_repo_languages(rpath, ref)
+            res: list[dict[str, Any]] = []
+        else:
+            ref = get_default_branch(rpath)
+            res = compute_repo_languages(rpath, ref)
+        cache[rpath] = (sig, res)
+        return res
 
     def trigger_bidirectional_push_async(self, repo: dict[str, Any]) -> None:
         if repo.get("sync_mode") == "bidirectional" and (repo.get("github_url") or "").strip():
