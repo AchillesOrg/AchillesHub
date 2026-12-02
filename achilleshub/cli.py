@@ -10,7 +10,7 @@ from . import __version__
 from .auth import generate_pat, hash_password
 from .db import Database
 from .git_ops import import_from_url, validate_slug
-from .github_sync import sync_all_repos, sync_github_org
+from .github_sync import sync_all_repos, sync_github_org, sync_github_user
 from .server import serve
 
 
@@ -83,6 +83,22 @@ def cmd_sync_org(args: argparse.Namespace) -> int:
     return 1
 
 
+def cmd_sync_user(args: argparse.Namespace) -> int:
+    db = _db_for(args.data)
+    username = args.username.strip()
+    gh_user = (args.github_user or "").strip() or None
+    print(f"Syncing GitHub repositories for user '{username}' (mode={args.mode})…")
+    res = sync_github_user(db, args.data, username, github_username=gh_user, sync_mode=args.mode)
+    if res.get("ok"):
+        print(
+            f"Synced {res.get('total', 0)} repos for {res.get('username')} "
+            f"(github=@{res.get('github_user')}, created={res.get('created', 0)}, updated={res.get('updated', 0)})."
+        )
+        return 0
+    print(f"Error: {res.get('error') or '; '.join(res.get('errors') or ['sync failed'])}", file=sys.stderr)
+    return 1
+
+
 def cmd_sync_all(args: argparse.Namespace) -> int:
     db = _db_for(args.data)
     res = sync_all_repos(db, args.data)
@@ -137,6 +153,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_sorg.add_argument("--mode", choices=("bidirectional", "pull"), default="bidirectional", help="Sync mode")
     p_sorg.add_argument("--data", default="./data", help="Data directory (default: ./data)")
     p_sorg.set_defaults(func=cmd_sync_org)
+
+    p_susr = sub.add_parser("sync-user", help="Sync all personal GitHub repositories for a user")
+    p_susr.add_argument("username", help="AchillesHub username")
+    p_susr.add_argument("--github-user", default="", help="GitHub username (defaults to user's github_login or username)")
+    p_susr.add_argument("--mode", choices=("bidirectional", "pull"), default="bidirectional", help="Sync mode")
+    p_susr.add_argument("--data", default="./data", help="Data directory (default: ./data)")
+    p_susr.set_defaults(func=cmd_sync_user)
 
     p_sall = sub.add_parser("sync-all", help="Sync all GitHub-linked repositories")
     p_sall.add_argument("--data", default="./data", help="Data directory (default: ./data)")

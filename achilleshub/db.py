@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin INTEGER NOT NULL DEFAULT 0,
     bio TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
+    github_login TEXT NOT NULL DEFAULT '',
+    github_token TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -184,6 +186,8 @@ class Database:
                     [
                         ("display_name", "TEXT NOT NULL DEFAULT ''"),
                         ("avatar_url", "TEXT NOT NULL DEFAULT ''"),
+                        ("github_login", "TEXT NOT NULL DEFAULT ''"),
+                        ("github_token", "TEXT NOT NULL DEFAULT ''"),
                     ],
                 )
                 self._ensure_columns(
@@ -314,6 +318,8 @@ class Database:
         bio: str = "",
         display_name: str = "",
         avatar_url: str = "",
+        github_login: str = "",
+        github_token: str = "",
     ) -> dict[str, Any]:
         now = utcnow_iso()
         with self._lock:
@@ -321,14 +327,62 @@ class Database:
             try:
                 cur = conn.execute(
                     """
-                    INSERT INTO users (username, display_name, email, password_hash, is_admin, bio, avatar_url, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO users (
+                        username, display_name, email, password_hash, is_admin,
+                        bio, avatar_url, github_login, github_token, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (username, display_name, email, password_hash, 1 if is_admin else 0, bio, avatar_url, now),
+                    (
+                        username,
+                        display_name,
+                        email,
+                        password_hash,
+                        1 if is_admin else 0,
+                        bio,
+                        avatar_url,
+                        github_login,
+                        github_token,
+                        now,
+                    ),
                 )
                 conn.commit()
                 row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
                 return dict(row)
+            finally:
+                conn.close()
+
+    def update_user_github(
+        self,
+        user_id: int,
+        github_login: str,
+        github_token: str | None = None,
+        display_name: str | None = None,
+        avatar_url: str | None = None,
+        bio: str | None = None,
+    ) -> dict[str, Any] | None:
+        sets: list[str] = ["github_login = ?"]
+        params: list[Any] = [github_login]
+        if github_token is not None:
+            sets.append("github_token = ?")
+            params.append(github_token)
+        if display_name is not None:
+            sets.append("display_name = ?")
+            params.append(display_name)
+        if avatar_url is not None:
+            sets.append("avatar_url = ?")
+            params.append(avatar_url)
+        if bio is not None:
+            sets.append("bio = ?")
+            params.append(bio)
+        params.append(user_id)
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = ?", tuple(params))
+                conn.commit()
+                row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                return dict(row) if row else None
             finally:
                 conn.close()
 

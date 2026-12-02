@@ -26,7 +26,7 @@ import urllib.request
 from achilleshub import ah_cli
 from achilleshub.auth import SESSION_COOKIE_NAME, generate_pat, hash_password
 from achilleshub.git_ops import create_bare_repo, read_blob, repo_disk_path
-from achilleshub.github_sync import sync_repo_bidirectional, sync_repo_pull
+from achilleshub.github_sync import sync_github_user, sync_repo_bidirectional, sync_repo_pull
 from achilleshub.languages import (
     compute_language_stats,
     detect_language,
@@ -991,6 +991,126 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertIn("https://avatars.example/octo.png", octo_html)
         self.assertIn("Octo Dev", octo_html)
+
+    def test_sync_github_user_and_token_safety(self) -> None:
+        db = self.server.app.db
+        secret_user_tok = "gho_super_secret_user_token_777"
+        dev = db.create_user(
+            "devuser",
+            hash_password("devpass123"),
+            is_admin=False,
+            github_login="DevUserGH",
+            github_token=secret_user_tok,
+        )
+        dev_pat, dev_hash, dev_prefix = generate_pat()
+        db.create_token(dev["id"], "dev-pat", dev_hash, dev_prefix)
+        dev_hdr = {"Authorization": f"Bearer {dev_pat}"}
+
+        # Create two local bare upstream repos: one active public, one archived private
+        def _make_bare(name: str, readme_text: str) -> str:
+            bare = os.path.join(self.tmpdir.name, f"{name}.git")
+            subprocess.run(["git", "init", "--bare", "-b", "main", bare], check=True, capture_output=True)
+            work = os.path.join(self.tmpdir.name, f"work_{name}")
+            os.makedirs(work)
+            self._git(work, "init", "-b", "main")
+            with open(os.path.join(work, "README.md"), "w", encoding="utf-8") as f:
+                f.write(readme_text)
+            self._git(work, "add", ".")
+            self._git(work, "commit", "-m", f"Init {name}")
+            self.assertEqual(self._git(work, "push", f"file://{bare}", "main").returncode, 0)
+            return f"file://{bare}"
+
+        active_url = _make_bare("active-repo", "# Active Repo\n")
+        archived_url = _make_bare("legacy-repo", "# Legacy Archived Repo\n")
+
+        def _fake_api_get(path_or_url: str, token: str = "", timeout: int = 20):
+            if path_or_url == "/user":
+                self.assertEqual(token, secret_user_tok)
+                return 200, {"login": "DevUserGH", "name": "Dev User"}, {}
+            if "/user/repos" in path_or_url:
+                self.assertEqual(token, secret_user_tok)
+                return (
+                    200,
+                    [
+                        {
+                            "name": "active-repo",
+                            "description": "Active personal tool",
+                            "private": False,
+                            "archived": False,
+                            "default_branch": "main",
+                            "clone_url": active_url,
+                        },
+                        {
+                            "name": "legacy-repo",
+                            "description": "Old archived repo",
+                            "private": True,
+                            "archived": True,
+                            "default_branch": "main",
+                            "clone_url": archived_url,
+                        },
+                    ],
+                    {},
+                )
+            return 404, {"message": "Not Found"}, {}
+
+        with mock.patch("achilleshub.github_sync.github_api_get", side_effect=_fake_api_get):
+            res = sync_github_user(db, self.data_dir, "devuser")
+
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["total"], 2)
+        self.assertEqual(res["created"], 2)
+
+        active = db.get_repo("devuser", "active-repo")
+        self.assertIsNotNone(active)
+        self.assertEqual(active["sync_mode"], "bidirectional")
+        self.assertEqual(active["is_private"], 0)
+        self.assertEqual(
+            read_blob(repo_disk_path(self.data_dir, "devuser", "active-repo"), "main", "README.md"),
+            b"# Active Repo\n",
+        )
+
+        legacy = db.get_repo("devuser", "legacy-repo")
+        self.assertIsNotNone(legacy)
+        self.assertEqual(legacy["sync_mode"], "pull")
+        self.assertEqual(legacy["is_private"], 1)
+        self.assertEqual(
+            read_blob(repo_disk_path(self.data_dir, "devuser", "legacy-repo"), "main", "README.md"),
+            b"# Legacy Archived Repo\n",
+        )
+
+        # Verify github_token NEVER leaks in HTML or /api/me, and non-admin sees personal sync UI (not admin settings)
+        st, _, settings_html = self._http("/settings", headers=dev_hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("Your GitHub Repositories", settings_html)
+        self.assertIn("Sync my GitHub repos", settings_html)
+        self.assertNotIn("/settings/github", settings_html)
+        self.assertNotIn(secret_user_tok, settings_html)
+
+        st, _, prof_html = self._http("/devuser", headers=dev_hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("Sync GitHub repos", prof_html)
+        self.assertNotIn(secret_user_tok, prof_html)
+
+        st, _, me_json = self._http("/api/me", headers=dev_hdr)
+        self.assertEqual(st, 200)
+        self.assertNotIn(secret_user_tok, me_json)
+
+        # Verify GET /auth/github requests read:user + repo scope
+        db.set_setting("github_oauth_client_id", "Ov23liScopeCheck")
+        st, hdrs, _ = self._http("/auth/github", follow_redirects=False)
+        self.assertIn(st, (302, 303))
+        self.assertIn("scope=read%3Auser%20repo", hdrs.get("Location", ""))
+
+        # Verify POST /settings/sync-my-github kicks off sync and redirects to user profile with flash
+        with mock.patch("achilleshub.server.sync_github_user", return_value={"ok": True}):
+            st, hdrs, _ = self._http(
+                "/settings/sync-my-github",
+                method="POST",
+                headers=dev_hdr,
+                follow_redirects=False,
+            )
+        self.assertEqual(st, 303)
+        self.assertTrue(hdrs.get("Location", "").startswith("/devuser?flash="), hdrs.get("Location"))
 
 
 class TestAhTUIAndNonTTY(unittest.TestCase):

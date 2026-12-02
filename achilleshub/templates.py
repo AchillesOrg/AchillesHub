@@ -2491,6 +2491,12 @@ def render_owner_profile(
               <button class="{f_cls}" type="submit" style="width:100%;">{f_lbl}</button>
             </form>
             """
+        elif is_self and ((user.get("github_login") or "").strip() or user.get("is_admin")):
+            follow_btn_html = f"""
+            <form method="post" action="/settings/sync-my-github" style="margin:0;">
+              <button class="btn" type="submit" style="width:100%;">{ICON_SYNC} Sync GitHub repos</button>
+            </form>
+            """
 
         bio_html = f'<p style="margin:0;color:var(--text-secondary);font-size:13px;line-height:1.5;">{esc(description)}</p>' if description else ""
         flw_lbl = "follower" if follower_count == 1 else "followers"
@@ -3425,6 +3431,23 @@ def render_settings_page(
           </div>
         </div>
       </form>
+      {
+          f'''
+      <div class="card" style="margin-top:16px;">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Your GitHub Repositories</div>
+            <p class="setting-desc">Pull and bidirectionally sync personal repositories from <code>@{esc((user.get("github_login") or user["username"]).strip())}</code> into your AchillesHub account.</p>
+          </div>
+          <form method="post" action="/settings/sync-my-github" style="margin:0;flex-shrink:0;">
+            <button class="btn btn-sm" type="submit">{ICON_SYNC} Sync my GitHub repos</button>
+          </form>
+        </div>
+      </div>
+          '''
+          if (user and ((user.get("github_login") or "").strip() or user.get("is_admin")))
+          else ""
+      }
     </div>
     """
     return render_page("Settings", body, user=user, prefs=p, active_nav="settings")

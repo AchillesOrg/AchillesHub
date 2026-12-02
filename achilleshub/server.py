@@ -65,6 +65,7 @@ from .github_sync import (
     resolve_github_token,
     sync_all_repos,
     sync_github_org,
+    sync_github_user,
     sync_repo_bidirectional,
     sync_repo_pull,
     sync_repo_push,
@@ -138,6 +139,28 @@ class AchillesHubApp:
                 daemon=True,
             )
             t.start()
+
+    def trigger_user_github_sync_async(
+        self,
+        username: str,
+        github_username: str | None = None,
+        sync_mode: str = "bidirectional",
+        token: str | None = None,
+    ) -> None:
+        t = threading.Thread(
+            target=sync_github_user,
+            kwargs={
+                "db": self.db,
+                "git_ops": self.data_dir,
+                "username": username,
+                "github_username": github_username,
+                "sync_mode": sync_mode,
+                "token": token,
+            },
+            name=f"gh-sync-user-{username}",
+            daemon=True,
+        )
+        t.start()
 
     def search_code_across_repos(self, query: str, include_private: bool = False, max_total: int = 80) -> list[dict[str, Any]]:
         q = query.strip()
@@ -549,7 +572,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             cb = f"{self._external_base_url()}/auth/github/callback"
             gh_url = (
                 "https://github.com/login/oauth/authorize?"
-                f"client_id={quote(client_id)}&redirect_uri={quote(cb)}&scope=read%3Auser&state={state}"
+                f"client_id={quote(client_id)}&redirect_uri={quote(cb)}&scope=read%3Auser%20repo&state={state}"
             )
             self._redirect(
                 gh_url,
@@ -648,6 +671,8 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         avatar_url: str = "",
         bio: str = "",
         clear_oauth_state: bool = False,
+        github_token: str | None = None,
+        trigger_sync: bool = False,
     ) -> None:
         raw_login = (gh_login or "").strip()
         try:
@@ -671,17 +696,25 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 bio=bio,
                 display_name=display_name or username,
                 avatar_url=avatar_url,
+                github_login=raw_login,
+                github_token=github_token or "",
             )
         else:
-            updates: dict[str, str] = {}
-            if avatar_url and not (u.get("avatar_url") or "").strip():
-                updates["avatar_url"] = avatar_url
-            if display_name and not (u.get("display_name") or "").strip():
-                updates["display_name"] = display_name
-            if bio and not (u.get("bio") or "").strip():
-                updates["bio"] = bio
-            if updates:
-                self.db.update_user_profile(u["id"], **updates)
+            self.db.update_user_github(
+                u["id"],
+                raw_login,
+                github_token=github_token,
+                display_name=display_name if (display_name and not (u.get("display_name") or "").strip()) else None,
+                avatar_url=avatar_url if (avatar_url and not (u.get("avatar_url") or "").strip()) else None,
+                bio=bio if (bio and not (u.get("bio") or "").strip()) else None,
+            )
+        if trigger_sync:
+            self.app.trigger_user_github_sync_async(
+                u["username"],
+                github_username=raw_login,
+                sync_mode="bidirectional",
+                token=github_token,
+            )
         sess = create_user_session(self.db, u["id"])
         extra_hdrs: list[tuple[str, str]] = []
         if clear_oauth_state:
@@ -789,6 +822,8 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             avatar_url=who.get("avatar_url", ""),
             bio=who.get("bio", ""),
             clear_oauth_state=True,
+            github_token=access_token,
+            trigger_sync=True,
         )
 
     def _render_github_settings(
@@ -1100,7 +1135,27 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 who.get("name", ""),
                 avatar_url=who.get("avatar_url", ""),
                 bio=who.get("bio", ""),
+                github_token=gh_tok,
             )
+            return
+
+        if path == "/settings/sync-my-github":
+            if not user:
+                self._redirect("/login")
+                return
+            gh_login = (user.get("github_login") or "").strip()
+            if not gh_login and not user.get("is_admin"):
+                body = '<div class="card empty-state"><h2 style="margin:0 0 8px;">403 — Forbidden</h2><p>Link your GitHub account by signing in with GitHub first.</p><a class="btn" href="/settings">Back to Settings</a></div>'
+                self._send_html(render_page("Forbidden", body, user=user, prefs=prefs), status=403)
+                return
+            target_gh = gh_login or user["username"]
+            self.app.trigger_user_github_sync_async(
+                user["username"],
+                github_username=target_gh,
+                sync_mode="bidirectional",
+            )
+            msg = f"Syncing GitHub repositories for @{target_gh} in the background. Refresh in a moment."
+            self._redirect(f"/{quote(user['username'])}?flash=" + quote(msg))
             return
 
         if path == "/settings/github":

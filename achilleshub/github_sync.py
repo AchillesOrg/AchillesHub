@@ -149,6 +149,18 @@ def _ensure_bare_repo(data_dir: str, owner: str, repo_name: str, default_branch:
     return rpath
 
 
+def _resolve_repo_token(db: Database, owner: str, token: str | None = None) -> str:
+    """Resolve GitHub token for a repo: explicit token -> owner's stored github_token -> server token."""
+    if token is not None:
+        return token
+    owner_user = db.get_user_by_username(owner)
+    if owner_user:
+        user_tok = (owner_user.get("github_token") or "").strip()
+        if user_tok:
+            return user_tok
+    return resolve_github_token(db)
+
+
 def sync_repo_pull(
     db: Database,
     git_ops: Any,
@@ -166,7 +178,7 @@ def sync_repo_pull(
 
     data_dir = _resolve_data_dir(db, git_ops)
     rpath = _ensure_bare_repo(data_dir, repo["owner"], repo["name"], repo.get("default_branch") or "main")
-    tok = resolve_github_token(db) if token is None else token
+    tok = _resolve_repo_token(db, repo["owner"], token)
 
     try:
         proc = _run_git_sync(
@@ -216,7 +228,7 @@ def sync_repo_push(
         db.update_repo_sync_status(repo["id"], "ok", "", synced_at=now)
         return {"ok": True, "owner": repo["owner"], "repo": repo["name"], "action": "push", "synced_at": now}
 
-    tok = resolve_github_token(db) if token is None else token
+    tok = _resolve_repo_token(db, repo["owner"], token)
     try:
         p_all = _run_git_sync(rpath, ["push", url, "--all"], url=url, token=tok)
         if p_all.returncode != 0:
@@ -258,7 +270,7 @@ def sync_repo_bidirectional(
 
     data_dir = _resolve_data_dir(db, git_ops)
     rpath = _ensure_bare_repo(data_dir, repo["owner"], repo["name"], repo.get("default_branch") or "main")
-    tok = resolve_github_token(db) if token is None else token
+    tok = _resolve_repo_token(db, repo["owner"], token)
 
     # 1. Fetch upstream branches into isolated tracking namespace refs/remotes/gh-sync/*
     try:
@@ -440,18 +452,130 @@ def sync_github_org(
     }
 
 
+def sync_github_user(
+    db: Database,
+    git_ops: Any,
+    username: str,
+    github_username: str | None = None,
+    sync_mode: str = "bidirectional",
+    token: str | None = None,
+) -> dict[str, Any]:
+    """Fetch all personal repositories for a GitHub user and sync them into AchillesHub."""
+    user = db.get_user_by_username(username)
+    if not user:
+        return {"ok": False, "error": f"User '{username}' not found."}
+
+    gh_user = (github_username or user.get("github_login") or user["username"]).strip()
+    if sync_mode not in ("off", "pull", "bidirectional"):
+        sync_mode = "bidirectional"
+
+    data_dir = _resolve_data_dir(db, git_ops)
+    if token is not None:
+        tok = token
+    else:
+        user_tok = (user.get("github_token") or "").strip()
+        tok = user_tok if user_tok else resolve_github_token(db)
+
+    use_authenticated_user_endpoint = False
+    if tok:
+        who = github_whoami(tok)
+        if who.get("ok") and (who.get("login") or "").lower() == gh_user.lower():
+            use_authenticated_user_endpoint = True
+
+    if use_authenticated_user_endpoint:
+        next_url = f"{GITHUB_API_BASE}/user/repos?affiliation=owner&per_page=100"
+    else:
+        next_url = f"{GITHUB_API_BASE}/users/{urllib.parse.quote(gh_user)}/repos?type=owner&per_page=100"
+
+    all_items: list[dict[str, Any]] = []
+    while next_url:
+        status, data, hdrs = github_api_get(next_url, token=tok)
+        if status != 200 or not isinstance(data, list):
+            err_msg = data.get("message", f"HTTP {status}") if isinstance(data, dict) else f"HTTP {status}"
+            return {
+                "ok": False,
+                "username": user["username"],
+                "github_user": gh_user,
+                "error": _sanitize_error(f"GitHub API error for {gh_user}: {err_msg}", tok),
+            }
+        all_items.extend(data)
+        next_url = _parse_next_link(hdrs.get("link", ""))
+
+    created = 0
+    updated = 0
+    errors: list[str] = []
+
+    for item in all_items:
+        repo_name = (item.get("name") or "").strip()
+        if not repo_name:
+            continue
+        desc = (item.get("description") or "").strip()
+        is_private = bool(item.get("private", False))
+        is_archived = bool(item.get("archived", False))
+        clone_url = (item.get("clone_url") or "").strip()
+        default_branch = (item.get("default_branch") or "main").strip() or "main"
+        effective_mode = "pull" if is_archived else sync_mode
+
+        try:
+            existing = db.get_repo(user["username"], repo_name)
+            if existing:
+                db.update_repo(
+                    existing["id"],
+                    description=desc,
+                    is_private=is_private,
+                    default_branch=default_branch,
+                    github_url=clone_url,
+                    sync_mode=effective_mode,
+                )
+                updated += 1
+            else:
+                _ensure_bare_repo(data_dir, user["username"], repo_name, default_branch=default_branch)
+                db.create_repo(
+                    user["username"],
+                    repo_name,
+                    description=desc,
+                    is_private=is_private,
+                    default_branch=default_branch,
+                    github_url=clone_url,
+                    sync_mode=effective_mode,
+                )
+                created += 1
+
+            if clone_url:
+                if effective_mode == "bidirectional" and existing:
+                    res = sync_repo_bidirectional(db, data_dir, user["username"], repo_name, token=tok)
+                else:
+                    res = sync_repo_pull(db, data_dir, user["username"], repo_name, token=tok)
+                if not res.get("ok"):
+                    errors.append(f"{repo_name}: {res.get('error', 'sync failed')}")
+        except Exception as exc:
+            errors.append(f"{repo_name}: {_sanitize_error(str(exc), tok)}")
+            continue
+
+    now = utcnow_iso()
+    return {
+        "ok": len(errors) == 0,
+        "username": user["username"],
+        "github_user": gh_user,
+        "total": len(all_items),
+        "created": created,
+        "updated": updated,
+        "synced_at": now,
+        "errors": errors,
+    }
+
+
 def sync_all_repos(db: Database, git_ops: Any, token: str | None = None) -> dict[str, Any]:
     """Pull/sync all repositories with sync_mode in ('pull', 'bidirectional') and a github_url."""
     data_dir = _resolve_data_dir(db, git_ops)
-    tok = resolve_github_token(db) if token is None else token
     repos = db.list_synced_repos()
     results: list[dict[str, Any]] = []
     errors: list[str] = []
     for r in repos:
         if r.get("sync_mode") == "bidirectional":
-            res = sync_repo_bidirectional(db, data_dir, r["owner"], r["name"], token=tok)
+            res = sync_repo_bidirectional(db, data_dir, r["owner"], r["name"], token=token)
         else:
-            res = sync_repo_pull(db, data_dir, r["owner"], r["name"], token=tok)
+            res = sync_repo_pull(db, data_dir, r["owner"], r["name"], token=token)
         results.append(res)
         if not res.get("ok"):
             errors.append(f"{r['owner']}/{r['name']}: {res.get('error', 'failed')}")
