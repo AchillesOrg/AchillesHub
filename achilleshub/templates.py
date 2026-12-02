@@ -2455,7 +2455,7 @@ function copyCodeBlock(btn) {
   const wrap = btn.closest('.md-code-wrap');
   const code = wrap && wrap.querySelector('pre code');
   if (!code) return;
-  const text = code.innerText.replace(/\n$/, '');
+  const text = code.innerText.replace(/\\n$/, '');
   _copyString(text, () => {
     btn.classList.add('is-copied');
     btn.innerHTML = _CHECK_ICON_SVG;
@@ -2474,7 +2474,7 @@ function copyBlobCode(btn) {
   if (!cells.length) return;
   const lines = [];
   cells.forEach((td) => { lines.push(td.textContent); });
-  _copyString(lines.join('\n'), () => {
+  _copyString(lines.join('\\n'), () => {
     const orig = btn.textContent;
     btn.textContent = 'Copied';
     setTimeout(() => { btn.textContent = orig; }, 1500);
