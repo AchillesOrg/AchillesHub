@@ -2944,7 +2944,7 @@ def render_home(
             <div class="about-spec-list">
               <div class="about-spec-row">
                 <div class="about-spec-label">Language detection</div>
-                <p class="about-spec-body">Counts AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and mainstream languages by actual file bytes.</p>
+                <p class="about-spec-body">Respects <code>.gitattributes</code> <code>linguist-language</code> rules and counts custom and mainstream languages by actual file bytes.</p>
               </div>
               <div class="about-spec-row">
                 <div class="about-spec-label">Two-way GitHub sync</div>

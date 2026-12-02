@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import fnmatch
+import hashlib
 import html
 import os
 import re
@@ -306,30 +308,89 @@ def detect_language(path: str, content: bytes | str | None = None) -> LanguageSp
     return None
 
 
+def parse_gitattributes(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Parse `.gitattributes` lines for linguist-language / linguist-vendored / linguist-detectable rules."""
+    rules: list[tuple[str, dict[str, str]]] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        pattern = parts[0]
+        attrs: dict[str, str] = {}
+        for tok in parts[1:]:
+            if "=" in tok:
+                k, v = tok.split("=", 1)
+                attrs[k.strip()] = v.strip()
+            elif tok.startswith("-"):
+                attrs[tok[1:].strip()] = "false"
+            else:
+                attrs[tok.strip()] = "true"
+        if any(k.startswith("linguist-") for k in attrs):
+            rules.append((pattern, attrs))
+    return rules
+
+
+def _custom_lang_color(name: str) -> str:
+    palette = ["#FF5A1F", "#38BDF8", "#34D399", "#FACC15", "#A78BFA", "#F43F5E", "#2DD4BF", "#FB923C"]
+    idx = int(hashlib.sha256(name.encode("utf-8")).hexdigest()[:8], 16) % len(palette)
+    return palette[idx]
+
+
+def _match_gitattributes(path: str, rules: list[tuple[str, dict[str, str]]]) -> dict[str, str]:
+    merged: dict[str, str] = {}
+    base = os.path.basename(path)
+    for pattern, attrs in rules:
+        target = path if "/" in pattern else base
+        if fnmatch.fnmatch(target, pattern) or fnmatch.fnmatch(path, pattern):
+            merged.update(attrs)
+    return merged
+
+
 def compute_language_stats(
     files: Iterable[tuple[str, int, bytes | str | None]],
     include_data_langs: bool = False,
+    gitattributes: str = "",
 ) -> list[dict]:
     """Compute byte-weighted language breakdown across repo files.
 
+    Respects `.gitattributes` `linguist-language=<Name>`, `linguist-vendored`,
+    `linguist-generated`, and `linguist-detectable` rules.
     Each item in `files` is `(path, size_bytes, content_sample)`.
     Returns list sorted by bytes descending:
     `[{"name": str, "bytes": int, "percent": float, "color": str, "is_achilles": bool, "badge": str}]`.
     """
+    rules = parse_gitattributes(gitattributes) if gitattributes else []
+    file_list = list(files)
     totals: dict[str, int] = {}
-    for path, size, sample in files:
+    for path, size, sample in file_list:
         if size <= 0 or should_ignore_path(path):
             continue
+        attrs = _match_gitattributes(path, rules) if rules else {}
+        if attrs.get("linguist-vendored") == "true" or attrs.get("linguist-generated") == "true":
+            continue
+        if attrs.get("linguist-detectable") == "false":
+            continue
+        override_lang = attrs.get("linguist-language", "").strip()
+        if override_lang:
+            lang_name = override_lang
+            if not include_data_langs and lang_name in STATS_EXCLUDED_LANGUAGES and attrs.get("linguist-detectable") != "true":
+                continue
+            totals[lang_name] = totals.get(lang_name, 0) + int(size)
+            continue
+
         spec = detect_language(path, sample)
         if spec is None:
             continue
-        if not include_data_langs and spec.name in STATS_EXCLUDED_LANGUAGES:
+        if not include_data_langs and spec.name in STATS_EXCLUDED_LANGUAGES and attrs.get("linguist-detectable") != "true":
             continue
         totals[spec.name] = totals.get(spec.name, 0) + int(size)
 
     if not totals and not include_data_langs:
         # Fallback: include Markdown/JSON/YAML/TOML if repo has no other recognized code
-        return compute_language_stats(files, include_data_langs=True)
+        return compute_language_stats(file_list, include_data_langs=True, gitattributes=gitattributes)
 
     grand_total = sum(totals.values())
     if grand_total <= 0:
@@ -337,16 +398,16 @@ def compute_language_stats(
 
     result = []
     for name, byte_count in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])):
-        spec = LANG_BY_NAME[name]
+        spec = LANG_BY_NAME.get(name)
         pct = round((byte_count / grand_total) * 100.0, 1)
         result.append(
             {
-                "name": spec.name,
+                "name": spec.name if spec else name,
                 "bytes": byte_count,
                 "percent": pct,
-                "color": spec.color,
-                "is_achilles": spec.is_achilles,
-                "badge": spec.badge,
+                "color": spec.color if spec else _custom_lang_color(name),
+                "is_achilles": spec.is_achilles if spec else False,
+                "badge": spec.badge if spec else "",
             }
         )
     return result

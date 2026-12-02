@@ -443,17 +443,23 @@ def compute_repo_languages(repo_path: str, ref: str) -> list[dict[str, Any]]:
         return []
 
     files: list[tuple[str, int, bytes | None]] = []
+    gitattributes_text = ""
     for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
         if "\t" not in line:
             continue
         meta, path = line.split("\t", 1)
-        if should_ignore_path(path):
-            continue
         parts = meta.split()
         if len(parts) < 4 or parts[1] != "blob":
             continue
         sha = parts[2]
         size = int(parts[3]) if parts[3].isdigit() else 0
+        if path == ".gitattributes" and size > 0:
+            ga_proc = _run_git(repo_path, ["cat-file", "blob", sha])
+            if ga_proc.returncode == 0:
+                gitattributes_text = ga_proc.stdout[:16384].decode("utf-8", errors="replace")
+            continue
+        if should_ignore_path(path):
+            continue
         if size <= 0:
             continue
 
@@ -466,7 +472,7 @@ def compute_repo_languages(repo_path: str, ref: str) -> list[dict[str, Any]]:
                 sample = blob_proc.stdout[:8192]
         files.append((path, size, sample))
 
-    return compute_language_stats(files)
+    return compute_language_stats(files, gitattributes=gitattributes_text)
 
 
 def find_dpl_license(repo_path: str, ref: str) -> dict[str, Any] | None:
