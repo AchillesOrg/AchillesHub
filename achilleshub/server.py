@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import mimetypes
 import os
@@ -124,6 +125,25 @@ class AchillesHubApp:
         self.data_dir = os.path.abspath(data_dir)
         os.makedirs(self.data_dir, exist_ok=True)
         self.db = Database(os.path.join(self.data_dir, "achilleshub.db"))
+        self._lang_cache: dict[str, tuple[tuple[float, float, float], list[dict[str, Any]]]] = {}
+        self._commit_cache: dict[tuple[str, str], tuple[tuple[float, float, float], dict[str, Any] | None]] = {}
+        self.warm_caches_async()
+
+    def warm_caches_async(self) -> None:
+        def _warm() -> None:
+            try:
+                repos = self.db.list_repos(include_private=True)
+            except Exception:
+                return
+            for r in repos:
+                try:
+                    self.repo_languages(r)
+                    self.repo_latest_commit(r)
+                except Exception:
+                    continue
+
+        t = threading.Thread(target=_warm, name="cache-warmer", daemon=True)
+        t.start()
 
     def _repo_stat_sig(self, rpath: str) -> tuple[float, float, float]:
         def _mt(p: str) -> float:
@@ -140,11 +160,7 @@ class AchillesHubApp:
     def repo_languages(self, repo: dict[str, Any]) -> list[dict[str, Any]]:
         rpath = repo_disk_path(self.data_dir, repo["owner"], repo["name"])
         sig = self._repo_stat_sig(rpath)
-        cache = getattr(self, "_lang_cache", None)
-        if cache is None:
-            cache = {}
-            self._lang_cache = cache
-        cached = cache.get(rpath)
+        cached = self._lang_cache.get(rpath)
         if cached is not None and cached[0] == sig:
             return cached[1]
         if is_empty_repo(rpath):
@@ -152,7 +168,23 @@ class AchillesHubApp:
         else:
             ref = get_default_branch(rpath)
             res = compute_repo_languages(rpath, ref)
-        cache[rpath] = (sig, res)
+        self._lang_cache[rpath] = (sig, res)
+        return res
+
+    def repo_latest_commit(self, repo: dict[str, Any], ref: str | None = None) -> dict[str, Any] | None:
+        rpath = repo_disk_path(self.data_dir, repo["owner"], repo["name"])
+        sig = self._repo_stat_sig(rpath)
+        key = (rpath, ref or "")
+        cached = self._commit_cache.get(key)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
+        if is_empty_repo(rpath):
+            res: dict[str, Any] | None = None
+        else:
+            target_ref = ref or get_default_branch(rpath)
+            commits = list_commits(rpath, target_ref, limit=1)
+            res = commits[0] if commits else None
+        self._commit_cache[key] = (sig, res)
         return res
 
     def trigger_bidirectional_push_async(self, repo: dict[str, Any]) -> None:
@@ -301,13 +333,27 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         content_type: str = "text/html; charset=utf-8",
         extra_headers: list[tuple[str, str]] | None = None,
     ) -> None:
+        headers_out = list(extra_headers) if extra_headers else []
+        has_ce = any(k.lower() == "content-encoding" for k, _ in headers_out)
+        accept_enc = (self.headers.get("Accept-Encoding") or "").lower()
+        ctype_lower = content_type.lower()
+        if (
+            not has_ce
+            and int(status) == 200
+            and len(data) >= 512
+            and "gzip" in accept_enc
+            and (ctype_lower.startswith("text/") or ctype_lower.startswith("application/json"))
+        ):
+            data = gzip.compress(data, compresslevel=5)
+            headers_out.append(("Content-Encoding", "gzip"))
+            headers_out.append(("Vary", "Accept-Encoding"))
+
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Connection", "close")
-        if extra_headers:
-            for k, v in extra_headers:
-                self.send_header(k, v)
+        for k, v in headers_out:
+            self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -427,10 +473,36 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._send_json({"query": q, "repos": repos, "code": code})
             return
 
+        if path == "/api/monthly":
+            user = get_current_user(self.db, self.headers)
+            month = current_month_str()
+            pub_repos = self._enrich_repos(self.db.list_repos(include_private=False))
+            vote_counts = self.db.get_monthly_vote_counts(month)
+            total_votes = sum(vote_counts.values())
+            for r in pub_repos:
+                r["votes"] = vote_counts.get(int(r["id"]), 0)
+            pub_repos.sort(
+                key=lambda r: (int(r["votes"]), int(r.get("star_count") or 0), int(r.get("fork_count") or 0)),
+                reverse=True,
+            )
+            user_vote = self.db.get_user_monthly_vote(month, user["id"] if user else None)
+            past_winners = self.db.get_past_monthly_winners(month)
+            self._send_json(
+                {
+                    "month": month,
+                    "total_votes": total_votes,
+                    "user_vote_repo_id": user_vote,
+                    "repos": pub_repos,
+                    "past_winners": past_winners,
+                }
+            )
+            return
+
         if path == "/api/repos":
             user = get_current_user(self.db, self.headers)
             q = (qs.get("q") or [""])[0]
-            repos = self.db.list_repos(include_private=user is not None, query=q)
+            owner_filter = (qs.get("owner") or [""])[0].strip() or None
+            repos = self.db.list_repos(owner=owner_filter, include_private=user is not None, query=q)
             stars_map = self.db.star_counts_map()
             enriched = []
             for r in repos:
@@ -440,6 +512,33 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 item["clone_url"] = f"{self._external_base_url()}/{r['owner']}/{r['name']}.git"
                 enriched.append(item)
             self._send_json({"repos": enriched})
+            return
+
+        m_api_repo = re.match(r"^/api/repos/([^/]+)/([^/]+)$", path)
+        if m_api_repo:
+            owner, name = m_api_repo.group(1), m_api_repo.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            empty = is_empty_repo(rpath)
+            item = dict(repo)
+            item["languages"] = self.app.repo_languages(repo)
+            item["star_count"] = self.db.count_stars(repo["id"])
+            item["is_starred"] = self.db.is_starred(user["id"] if user else None, repo["id"])
+            item["fork_count"] = int(repo.get("fork_count") or 0)
+            item["branches"] = [] if empty else list_branches(rpath)
+            item["tags"] = [] if empty else list_tags(rpath)
+            item["latest_commit"] = None if empty else self.app.repo_latest_commit(repo)
+            item["clone_url"] = f"{self._external_base_url()}/{repo['owner']}/{repo['name']}.git"
+            item["open_issues_count"] = len(self.db.list_issues(repo["id"], state="open"))
+            item["open_prs_count"] = len(self.db.list_prs(repo["id"], state="open"))
+            self._send_json(item)
             return
 
         m_api_lang = re.match(r"^/api/repos/([^/]+)/([^/]+)/languages$", path)
@@ -471,6 +570,85 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             state_filter = (qs.get("state") or ["open"])[0]
             issues = self.db.list_issues(repo["id"], state=None if state_filter == "all" else state_filter)
             self._send_json({"owner": repo["owner"], "repo": repo["name"], "issues": issues})
+            return
+
+        m_api_issue_detail = re.match(r"^/api/repos/([^/]+)/([^/]+)/issues/(\d+)$", path)
+        if m_api_issue_detail:
+            owner, name, num_s = m_api_issue_detail.group(1), m_api_issue_detail.group(2), m_api_issue_detail.group(3)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            issue = self.db.get_issue(repo["id"], int(num_s))
+            if not issue:
+                self._send_json({"error": "Issue not found"}, status=404)
+                return
+            comments = self.db.list_issue_comments(issue["id"])
+            self._send_json({"owner": repo["owner"], "repo": repo["name"], "issue": issue, "comments": comments})
+            return
+
+        m_api_pulls = re.match(r"^/api/repos/([^/]+)/([^/]+)/pulls$", path)
+        if m_api_pulls:
+            owner, name = m_api_pulls.group(1), m_api_pulls.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            state_filter = (qs.get("state") or ["all"])[0]
+            prs = self.db.list_prs(repo["id"], state=None if state_filter == "all" else state_filter)
+            self._send_json({"owner": repo["owner"], "repo": repo["name"], "pulls": prs})
+            return
+
+        m_api_pull_detail = re.match(r"^/api/repos/([^/]+)/([^/]+)/pulls/(\d+)$", path)
+        if m_api_pull_detail:
+            owner, name, num_s = m_api_pull_detail.group(1), m_api_pull_detail.group(2), m_api_pull_detail.group(3)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            pr = self.db.get_pr(repo["id"], int(num_s))
+            if not pr:
+                self._send_json({"error": "Pull request not found"}, status=404)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            comp = compare_branches(rpath, pr["base_branch"], pr["head_branch"])
+            self._send_json({"owner": repo["owner"], "repo": repo["name"], "pull": pr, "comparison": comp})
+            return
+
+        m_api_releases = re.match(r"^/api/repos/([^/]+)/([^/]+)/releases$", path)
+        if m_api_releases:
+            owner, name = m_api_releases.group(1), m_api_releases.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            detailed_tags = [] if is_empty_repo(rpath) else list_tags_detailed(rpath)
+            base_url = self._external_base_url()
+            releases = []
+            for t in detailed_tags:
+                t_item = dict(t)
+                t_name = t["name"]
+                t_item["tarball_url"] = f"{base_url}/{quote(repo['owner'])}/{quote(repo['name'])}/archive/{quote(t_name)}.tar.gz"
+                t_item["zipball_url"] = f"{base_url}/{quote(repo['owner'])}/{quote(repo['name'])}/archive/{quote(t_name)}.zip"
+                releases.append(t_item)
+            self._send_json({"owner": repo["owner"], "repo": repo["name"], "releases": releases})
             return
 
         # 3. Core Web UI routes
@@ -521,11 +699,8 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             # Recent repositories & latest commits from followed orgs/users (or top public repos if none followed)
             candidate_repos = [r for r in all_repos if r["owner"].lower() in followed_owners] or all_repos[:15]
             for r in candidate_repos[:18]:
-                rpath = repo_disk_path(self.app.data_dir, r["owner"], r["name"])
-                ref = get_default_branch(rpath) if not is_empty_repo(rpath) else r["default_branch"]
-                commits = [] if is_empty_repo(rpath) else list_commits(rpath, ref, limit=1)
-                if commits:
-                    c = commits[0]
+                c = self.app.repo_latest_commit(r)
+                if c:
                     feed_items.append(
                         {
                             "kind": "commit",
@@ -1012,6 +1187,72 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
         )
 
+    def _handle_api_issue_state(self, owner: str, name: str, num: int) -> None:
+        repo = self.db.get_repo(owner, name)
+        if not repo:
+            self._send_json({"error": "Repository not found"}, status=404)
+            return
+        user = get_current_user(self.db, self.headers)
+        if not user:
+            self._send_json({"error": "Authentication required"}, status=401)
+            return
+        issue = self.db.get_issue(repo["id"], num)
+        if not issue:
+            self._send_json({"error": "Issue not found"}, status=404)
+            return
+        try:
+            payload = json.loads(self._read_body().decode("utf-8"))
+        except Exception:
+            self._send_json({"error": "Invalid JSON body"}, status=400)
+            return
+        new_state = (payload.get("state") or "").strip().lower()
+        if new_state not in ("open", "closed"):
+            self._send_json({"error": "State must be 'open' or 'closed'"}, status=400)
+            return
+        self.db.set_issue_state(issue["id"], new_state)
+        updated = self.db.get_issue(repo["id"], num)
+        self._send_json({"issue": updated})
+
+    def do_PATCH(self) -> None:
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+
+        m_api_issue_state = re.match(r"^/api/repos/([^/]+)/([^/]+)/issues/(\d+)(?:/state)?$", path)
+        if m_api_issue_state:
+            self._handle_api_issue_state(
+                m_api_issue_state.group(1),
+                m_api_issue_state.group(2),
+                int(m_api_issue_state.group(3)),
+            )
+            return
+
+        self._send_json({"error": "Not found"}, status=404)
+
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+
+        m_api_repo = re.match(r"^/api/repos/([^/]+)/([^/]+)$", path)
+        if m_api_repo:
+            owner, name = m_api_repo.group(1), m_api_repo.group(2)
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if repo["owner"].lower() != user["username"].lower() and not user.get("is_admin"):
+                self._send_json({"error": "Forbidden: only the repository owner or an admin can delete this repository"}, status=403)
+                return
+            delete_bare_repo(self.app.data_dir, repo["owner"], repo["name"])
+            self.db.delete_repo(repo["id"])
+            self._send_json({"ok": True, "deleted": f"{repo['owner']}/{repo['name']}"})
+            return
+
+        self._send_json({"error": "Not found"}, status=404)
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         path = unquote(parsed.path)
@@ -1023,6 +1264,67 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return
 
         # 2. JSON API POST routes
+        if path == "/api/auth/token":
+            try:
+                payload = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            if not isinstance(payload, dict):
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            username = str(payload.get("username") or "").strip()
+            password = str(payload.get("password") or "")
+            label = str(payload.get("label") or "ah-cli").strip() or "ah-cli"
+            if not username or not password:
+                self._send_json({"error": "Username and password are required"}, status=400)
+                return
+            u = self.db.get_user_by_username(username)
+            if not u or not verify_password(password, u["password_hash"]):
+                self._send_json({"error": "Invalid username or password"}, status=401)
+                return
+            raw, tok_hash, prefix = generate_pat()
+            self.db.create_token(u["id"], label, tok_hash, prefix)
+            self._send_json({"token": raw, "username": u["username"]}, status=201)
+            return
+
+        if path == "/api/monthly/vote":
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            try:
+                payload = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            repo = None
+            if isinstance(payload, dict):
+                if payload.get("owner") and payload.get("name"):
+                    repo = self.db.get_repo(str(payload["owner"]).strip(), str(payload["name"]).strip())
+                elif payload.get("repo_id") is not None:
+                    try:
+                        repo = self.db.get_repo_by_id(int(payload["repo_id"]))
+                    except (TypeError, ValueError):
+                        repo = None
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if repo.get("is_private"):
+                self._send_json({"error": "Cannot vote for a private repository"}, status=400)
+                return
+            month = current_month_str()
+            self.db.cast_monthly_vote(month, user["id"], repo["id"])
+            self._send_json(
+                {
+                    "ok": True,
+                    "month": month,
+                    "voted": f"{repo['owner']}/{repo['name']}",
+                    "repo_id": repo["id"],
+                }
+            )
+            return
+
         if path == "/api/render-markdown":
             raw_body = self._read_body().decode("utf-8", errors="replace")
             md_text = ""
@@ -1145,6 +1447,180 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 return
             iss = self.db.create_issue(repo["id"], title, body_text, user["username"], labels=labels)
             self._send_json({"issue": iss}, status=201)
+            return
+
+        m_api_star = re.match(r"^/api/repos/([^/]+)/([^/]+)/star$", path)
+        if m_api_star:
+            owner, name = m_api_star.group(1), m_api_star.group(2)
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            starred, count = self.db.toggle_star(user["id"], repo["id"])
+            self._send_json({"starred": starred, "star_count": count})
+            return
+
+        m_api_fork = re.match(r"^/api/repos/([^/]+)/([^/]+)/fork$", path)
+        if m_api_fork:
+            owner, name = m_api_fork.group(1), m_api_fork.group(2)
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            raw_body = self._read_body().decode("utf-8", errors="replace").strip()
+            dst_owner = user["username"]
+            if raw_body:
+                try:
+                    payload = json.loads(raw_body)
+                    if isinstance(payload, dict) and payload.get("owner"):
+                        dst_owner = validate_slug(str(payload["owner"]).strip(), "owner")
+                except Exception:
+                    pass
+            dst_name = repo["name"]
+            if self.db.get_repo(dst_owner, dst_name):
+                suffix = 1
+                while self.db.get_repo(dst_owner, f"{dst_name}-fork-{suffix}"):
+                    suffix += 1
+                dst_name = f"{dst_name}-fork-{suffix}"
+            try:
+                _, def_br = fork_bare_repo(self.app.data_dir, repo["owner"], repo["name"], dst_owner, dst_name)
+                created = self.db.create_repo(
+                    dst_owner,
+                    dst_name,
+                    description=repo.get("description") or "",
+                    is_private=bool(repo["is_private"]),
+                    default_branch=def_br,
+                    forked_from=f"{repo['owner']}/{repo['name']}",
+                )
+                self.db.increment_fork_count(repo["id"])
+            except Exception as exc:
+                self._send_json({"error": str(exc)}, status=400)
+                return
+            self._send_json(
+                {
+                    "owner": dst_owner,
+                    "name": dst_name,
+                    "repo": created,
+                    "clone_url": f"{self._external_base_url()}/{dst_owner}/{dst_name}.git",
+                },
+                status=201,
+            )
+            return
+
+        m_api_issue_comment = re.match(r"^/api/repos/([^/]+)/([^/]+)/issues/(\d+)/comments$", path)
+        if m_api_issue_comment:
+            owner, name, num_s = m_api_issue_comment.group(1), m_api_issue_comment.group(2), m_api_issue_comment.group(3)
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            issue = self.db.get_issue(repo["id"], int(num_s))
+            if not issue:
+                self._send_json({"error": "Issue not found"}, status=404)
+                return
+            try:
+                payload = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            body_text = (payload.get("body") or "").strip() if isinstance(payload, dict) else ""
+            if not body_text:
+                self._send_json({"error": "Comment body is required"}, status=400)
+                return
+            comment = self.db.add_issue_comment(issue["id"], user["username"], body_text)
+            self._send_json({"comment": comment}, status=201)
+            return
+
+        m_api_issue_state_post = re.match(r"^/api/repos/([^/]+)/([^/]+)/issues/(\d+)/state$", path)
+        if m_api_issue_state_post:
+            self._handle_api_issue_state(
+                m_api_issue_state_post.group(1),
+                m_api_issue_state_post.group(2),
+                int(m_api_issue_state_post.group(3)),
+            )
+            return
+
+        m_api_pulls_post = re.match(r"^/api/repos/([^/]+)/([^/]+)/pulls$", path)
+        if m_api_pulls_post:
+            owner, name = m_api_pulls_post.group(1), m_api_pulls_post.group(2)
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            try:
+                payload = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                self._send_json({"error": "Invalid JSON body"}, status=400)
+                return
+            title = (payload.get("title") or "").strip() if isinstance(payload, dict) else ""
+            body_text = (payload.get("body") or "").strip() if isinstance(payload, dict) else ""
+            head = (payload.get("head") or payload.get("head_branch") or "").strip() if isinstance(payload, dict) else ""
+            base_br = (
+                (payload.get("base") or payload.get("base_branch") or repo["default_branch"]).strip()
+                if isinstance(payload, dict)
+                else repo["default_branch"]
+            )
+            if not title or not head:
+                self._send_json({"error": "Pull request title and head branch are required"}, status=400)
+                return
+            pr = self.db.create_pr(repo["id"], title, body_text, head, base_br or repo["default_branch"], user["username"])
+            self._send_json({"pull": pr}, status=201)
+            return
+
+        m_api_pull_merge = re.match(r"^/api/repos/([^/]+)/([^/]+)/pulls/(\d+)/merge$", path)
+        if m_api_pull_merge:
+            owner, name, num_s = m_api_pull_merge.group(1), m_api_pull_merge.group(2), m_api_pull_merge.group(3)
+            repo = self.db.get_repo(owner, name)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            pr = self.db.get_pr(repo["id"], int(num_s))
+            if not pr:
+                self._send_json({"error": "Pull request not found"}, status=404)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            ok, msg = merge_pr_branches(
+                rpath,
+                pr["base_branch"],
+                pr["head_branch"],
+                author_name=user["username"],
+                author_email=user["email"] or f"{user['username']}@achilleshub.local",
+                message=f"Merge pull request #{pr['number']}: {pr['title']}",
+            )
+            if not ok:
+                self._send_json({"ok": False, "error": msg}, status=409)
+                return
+            self.db.set_pr_state(pr["id"], "merged")
+            latest_repo = self.db.get_repo(repo["owner"], repo["name"]) or repo
+            self.app.trigger_bidirectional_push_async(latest_repo)
+            updated_pr = self.db.get_pr(repo["id"], int(num_s))
+            self._send_json({"ok": True, "message": msg, "pull": updated_pr})
             return
 
         if path == "/api/import":
@@ -1823,10 +2299,10 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         # Root repo view: /<owner>/<repo>
         if not rest:
             entries = [] if empty else list_tree(rpath, default_ref, "")
-            langs = [] if empty else compute_repo_languages(rpath, default_ref)
+            langs = [] if empty else self.app.repo_languages(repo)
             dpl = None if empty else find_dpl_license(rpath, default_ref)
             readme = None if empty else find_readme(rpath, default_ref, "")
-            commits = [] if empty else list_commits(rpath, default_ref, limit=1)
+            latest_commit = None if empty else self.app.repo_latest_commit(repo)
             self._send_html(
                 render_repo_tree(
                     repo=repo,
@@ -1839,7 +2315,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     dpl=dpl,
                     readme=readme,
                     clone_url=clone_url,
-                    latest_commit=commits[0] if commits else None,
+                    latest_commit=latest_commit,
                     is_empty=empty,
                     issue_count=issue_count,
                     pr_count=pr_count,
@@ -1980,10 +2456,10 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 self._send_404(f"Ref '{ref}' not found.")
                 return
             entries = list_tree(rpath, ref, subpath)
-            langs = compute_repo_languages(rpath, ref)
+            langs = self.app.repo_languages(repo) if ref == default_ref else compute_repo_languages(rpath, ref)
             dpl = find_dpl_license(rpath, ref)
             readme = find_readme(rpath, ref, subpath)
-            commits = list_commits(rpath, ref, limit=1)
+            latest_commit = self.app.repo_latest_commit(repo, ref)
             self._send_html(
                 render_repo_tree(
                     repo=repo,
@@ -1996,7 +2472,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     dpl=dpl,
                     readme=readme,
                     clone_url=clone_url,
-                    latest_commit=commits[0] if commits else None,
+                    latest_commit=latest_commit,
                     is_empty=False,
                     issue_count=issue_count,
                     pr_count=pr_count,
@@ -2055,7 +2531,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 self._send_bytes(404, b"Not found", "text/plain")
                 return
             ctype, _ = mimetypes.guess_type(filepath)
-            self._send_bytes(200, raw, ctype or "text/plain; charset=utf-8")
+            final_ctype = ctype or "text/plain; charset=utf-8"
+            extra = [("Cache-Control", "public, max-age=300")] if final_ctype.startswith("image/") else None
+            self._send_bytes(200, raw, final_ctype, extra)
             return
 
         if section == "commits":

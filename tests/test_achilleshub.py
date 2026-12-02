@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import curses
+import gzip
 import hashlib
 import hmac
 import io
@@ -1225,6 +1226,230 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("Glaze-mobile", stars_html)
         self.assertNotIn('class="contrib-grid"', stars_html)
 
+    def test_gzip_compression_raw_cache_and_commit_cache(self) -> None:
+        from achilleshub.git_ops import commit_file_to_bare_repo
+
+        # Seed a commit & PNG image into AchillesOrg/AUPL
+        rpath = repo_disk_path(self.data_dir, "AchillesOrg", "AUPL")
+        ok, _ = commit_file_to_bare_repo(
+            rpath,
+            "main",
+            "logo.png",
+            b"\x89PNG\r\n\x1a\n" + b"\x00" * 32,
+            "Add logo",
+            "Alice",
+            "alice@achilles.org",
+        )
+        self.assertTrue(ok)
+
+        # 1. Gzip on HTML homepage (> 512 bytes)
+        req = urllib.request.Request(
+            f"{self.base_url}/",
+            headers={"Accept-Encoding": "gzip, deflate"},
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual((resp.headers.get("Content-Encoding") or "").lower(), "gzip")
+            self.assertIn("Accept-Encoding", resp.headers.get("Vary") or "")
+            raw = resp.read()
+        decompressed = gzip.decompress(raw).decode("utf-8")
+        self.assertIn("AchillesHub", decompressed)
+        self.assertIn("AchillesOrg", decompressed)
+
+        # 2. Gzip on JSON /api/repos (> 512 bytes)
+        req_json = urllib.request.Request(
+            f"{self.base_url}/api/repos",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        with opener.open(req_json, timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual((resp.headers.get("Content-Encoding") or "").lower(), "gzip")
+            data = json.loads(gzip.decompress(resp.read()).decode("utf-8"))
+        self.assertIn("repos", data)
+
+        # 3. Cache-Control on /raw/ image asset
+        req_img = urllib.request.Request(
+            f"{self.base_url}/AchillesOrg/AUPL/raw/main/logo.png",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        with opener.open(req_img, timeout=10) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.headers.get("Cache-Control"), "public, max-age=300")
+            self.assertIsNone(resp.headers.get("Content-Encoding"))
+
+        # 4. repo_latest_commit caching
+        c1 = self.server.app.repo_latest_commit(self.aupl_repo)
+        self.assertIsNotNone(c1)
+        self.assertEqual(c1["subject"], "Add logo")
+        with mock.patch("achilleshub.server.list_commits", side_effect=AssertionError("should be cached")):
+            c2 = self.server.app.repo_latest_commit(self.aupl_repo)
+        self.assertEqual(c2, c1)
+
+    def test_gh_class_ah_cli_and_json_api(self) -> None:
+        from achilleshub.git_ops import commit_file_to_bare_repo
+
+        # Seed AUPL with a commit and a feature branch for PR testing
+        rpath = repo_disk_path(self.data_dir, "AchillesOrg", "AUPL")
+        ok, _ = commit_file_to_bare_repo(
+            rpath,
+            "main",
+            "main.aupl",
+            b"fn main() {\n  emit 1\n}\n",
+            "Initial AUPL commit",
+            "Alice",
+            "alice@achilles.org",
+        )
+        self.assertTrue(ok)
+        # Create a feature branch with a new commit
+        work_dir = os.path.join(self.tmpdir.name, "pr_work")
+        self.assertEqual(
+            subprocess.run(["git", "clone", rpath, work_dir], capture_output=True, text=True, env=self._git_env()).returncode,
+            0,
+        )
+        self.assertEqual(self._git(work_dir, "checkout", "-b", "feat-cli").returncode, 0)
+        with open(os.path.join(work_dir, "cli.aupl"), "w", encoding="utf-8") as f:
+            f.write("fn cli() {\n  emit \"hi\"\n}\n")
+        self.assertEqual(self._git(work_dir, "add", "cli.aupl").returncode, 0)
+        self.assertEqual(self._git(work_dir, "commit", "-m", "Add cli.aupl").returncode, 0)
+        self.assertEqual(self._git(work_dir, "push", "origin", "feat-cli").returncode, 0)
+
+        cfg_path = os.path.join(self.tmpdir.name, "ah_cli_full.json")
+
+        def run_ah(argv: list[str]) -> tuple[int, str, str]:
+            out = io.StringIO()
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, {"ACHILLESHUB_CONFIG": cfg_path}, clear=False):
+                os.environ.pop("ACHILLESHUB_TOKEN", None)
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    rc = ah_cli.main(argv)
+            return rc, out.getvalue(), err.getvalue()
+
+        # 1. Bad credentials to POST /api/auth/token -> 401
+        rc, _, err_s = run_ah(["auth", "login", "--host", self.base_url, "--username", "alice", "--password", "wrongpass"])
+        self.assertEqual(rc, 1)
+        self.assertIn("Invalid username or password", err_s)
+
+        # 2. Good credentials -> mints PAT & saves
+        rc, out_s, err_s = run_ah(["auth", "login", "--host", self.base_url, "--username", "alice", "--password", "secret123"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Saved credentials for alice", out_s)
+
+        # 3. ah auth token & ah auth status
+        rc, tok_out, err_s = run_ah(["auth", "token"])
+        self.assertEqual(rc, 0, err_s)
+        minted_pat = tok_out.strip()
+        self.assertTrue(minted_pat.startswith("ach_"), minted_pat)
+
+        rc, status_out, err_s = run_ah(["auth", "status"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Authenticated as alice", status_out)
+
+        # 4. ah repo view / star / fork / delete
+        rc, view_out, err_s = run_ah(["repo", "view", "AchillesOrg/AUPL"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("AchillesOrg/AUPL", view_out)
+        self.assertIn("Initial AUPL commit", view_out)
+
+        rc, star_out, err_s = run_ah(["repo", "star", "AchillesOrg/AUPL"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Starred AchillesOrg/AUPL (stars: 1)", star_out)
+
+        rc, fork_out, err_s = run_ah(["repo", "fork", "AchillesOrg/AUPL"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Forked AchillesOrg/AUPL -> alice/AUPL", fork_out)
+
+        rc, list_alice, err_s = run_ah(["repo", "list", "alice"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("alice/AUPL", list_alice)
+
+        rc, del_out, err_s = run_ah(["repo", "delete", "alice/AUPL", "--yes"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Deleted alice/AUPL", del_out)
+        self.assertIsNone(self.server.app.db.get_repo("alice", "AUPL"))
+
+        # 5. ah issue create / view / comment / close / reopen
+        rc, ic_out, err_s = run_ah(["issue", "create", "AchillesOrg/AUPL", "--title", "CLI bug", "--body", "Details here"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("#1", ic_out)
+
+        rc, icom_out, err_s = run_ah(["issue", "comment", "AchillesOrg/AUPL", "1", "--body", "Working on a fix"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Added comment", icom_out)
+
+        rc, iv_out, err_s = run_ah(["issue", "view", "AchillesOrg/AUPL", "1"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("CLI bug", iv_out)
+        self.assertIn("Working on a fix", iv_out)
+
+        rc, icl_out, err_s = run_ah(["issue", "close", "AchillesOrg/AUPL", "1"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Closed issue #1", icl_out)
+
+        rc, iv_closed, err_s = run_ah(["issue", "view", "AchillesOrg/AUPL", "1"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("[closed]", iv_closed)
+
+        rc, ire_out, err_s = run_ah(["issue", "reopen", "AchillesOrg/AUPL", "1"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Reopened issue #1", ire_out)
+
+        # 6. ah pr create / list / view / merge
+        rc, prc_out, err_s = run_ah([
+            "pr", "create", "AchillesOrg/AUPL",
+            "--title", "Add CLI support",
+            "--head", "feat-cli",
+            "--base", "main",
+            "--body", "Adds cli.aupl",
+        ])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Created pull request #1", prc_out)
+
+        rc, prl_out, err_s = run_ah(["pr", "list", "AchillesOrg/AUPL"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("#1", prl_out)
+        self.assertIn("Add CLI support", prl_out)
+
+        rc, prv_out, err_s = run_ah(["pr", "view", "AchillesOrg/AUPL", "1"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("feat-cli -> main", prv_out)
+
+        rc, prm_out, err_s = run_ah(["pr", "merge", "AchillesOrg/AUPL", "1"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Merged pull request #1", prm_out)
+
+        # 7. ah monthly & ah monthly vote
+        rc, mv_out, err_s = run_ah(["monthly", "vote", "AchillesOrg/AUPL"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Voted for AchillesOrg/AUPL", mv_out)
+
+        rc, ml_out, err_s = run_ah(["monthly"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Monthly Leaderboard", ml_out)
+        self.assertIn("AchillesOrg/AUPL", ml_out)
+        self.assertIn("1 votes", ml_out)
+
+        # 8. ah api
+        rc, api_out, err_s = run_ah(["api", "/api/health"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertEqual(json.loads(api_out)["status"], "ok")
+
+        rc, api_post_out, err_s = run_ah([
+            "api", "/api/repos/AchillesOrg/AUPL/issues",
+            "-X", "POST",
+            "-f", "title=From api cmd",
+            "-f", "body=Hello",
+        ])
+        self.assertEqual(rc, 0, err_s)
+        self.assertEqual(json.loads(api_post_out)["issue"]["title"], "From api cmd")
+
+        # 9. ah auth logout
+        rc, lo_out, err_s = run_ah(["auth", "logout"])
+        self.assertEqual(rc, 0, err_s)
+        self.assertIn("Logged out", lo_out)
+        rc, _, _ = run_ah(["auth", "token"])
+        self.assertEqual(rc, 1)
+
 
 class TestAhTUIAndNonTTY(unittest.TestCase):
     def test_tui_state_navigation_filter_and_modes(self) -> None:
@@ -1295,6 +1520,14 @@ class TestAhTUIAndNonTTY(unittest.TestCase):
         self.assertIn("usage: ah", proc.stdout)
         self.assertIn("repo", proc.stdout)
         self.assertIn("issue", proc.stdout)
+
+    def test_keyboard_interrupt_exits_cleanly(self) -> None:
+        with mock.patch("curses.wrapper", side_effect=KeyboardInterrupt):
+            self.assertEqual(ah_cli._run_curses_tui("http://127.0.0.1:1", ""), 0)
+        with mock.patch("achilleshub.ah_cli.cmd_repo_list", side_effect=KeyboardInterrupt):
+            # Patch parser's func via build_parser or direct KeyboardInterrupt inside main
+            with mock.patch("achilleshub.ah_cli.load_config", side_effect=KeyboardInterrupt):
+                self.assertEqual(ah_cli.main(["repo", "list"]), 130)
 
 
 if __name__ == "__main__":
