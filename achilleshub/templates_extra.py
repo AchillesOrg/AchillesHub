@@ -50,7 +50,7 @@ def render_orgs_list(
               <div class="repo-row-main">
                 <div class="repo-row-head">
                   <a class="repo-row-title" href="/{quote(o['name'])}">{esc(o.get('display_name') or o['name'])}</a>
-                  <span class="pill">{esc(o['name'])}</span>
+                  {f'<span class="pill">{esc(o["name"])}</span>' if (o.get('display_name') and o.get('display_name') != o['name']) else ''}
                   {gh_pill}
                   {sync_pill}
                 </div>
