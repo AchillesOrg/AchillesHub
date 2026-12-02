@@ -1717,6 +1717,163 @@ body.sidebar-open .sidebar-backdrop {
 @media (max-width: 760px) {
   .dash-grid { grid-template-columns: 1fr; }
 }
+
+/* Signed-out About / Landing Page (Obsidian & Vermilion palette) */
+.about-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 36px;
+  align-items: center;
+  padding: 28px 0 36px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 32px;
+}
+.about-mark {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 18px;
+}
+.about-title {
+  margin: 0 0 14px;
+  font-size: clamp(30px, 4.2vw, 44px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  text-wrap: balance;
+}
+.about-title span {
+  color: #FF5A1F;
+}
+.about-lead {
+  margin: 0 0 24px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  max-width: 52ch;
+}
+.about-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.btn-vermilion {
+  background: #FF5A1F;
+  border-color: #FF5A1F;
+  color: #09090B;
+  font-weight: 600;
+}
+.btn-vermilion:hover {
+  background: #ff6e3a;
+  border-color: #ff6e3a;
+  color: #09090B;
+  text-decoration: none;
+}
+.about-terminal {
+  background: #111113;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #E4E4E7;
+}
+[data-theme="light"] .about-terminal {
+  background: #18181B;
+  color: #FAFAFA;
+  border-color: #27272A;
+}
+.about-term-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  background: #18181B;
+  border-bottom: 1px solid #27272A;
+  font-size: 11.5px;
+  color: #A1A1AA;
+}
+.about-term-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+.about-term-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #3F3F46;
+  display: block;
+}
+.about-term-dots i:first-child { background: #FF5A1F; }
+.about-term-body {
+  padding: 16px 18px;
+  overflow-x: auto;
+}
+.about-term-prompt { color: #FF5A1F; user-select: none; }
+.about-term-cmd { color: #FAFAFA; font-weight: 500; }
+.about-term-dim { color: #A1A1AA; }
+.about-term-bar-visual {
+  display: flex;
+  height: 7px;
+  border-radius: 2px;
+  overflow: hidden;
+  margin: 8px 0 10px;
+  background: #27272A;
+}
+.about-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 32px;
+  background: var(--border);
+  gap: 1px;
+}
+.about-feature {
+  background: var(--surface);
+  padding: 20px 22px;
+}
+.about-feature-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.about-feature-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #FF5A1F;
+  flex-shrink: 0;
+}
+.about-feature p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.about-cta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-top: 24px;
+}
+@media (max-width: 860px) {
+  .about-hero { grid-template-columns: 1fr; gap: 24px; padding-top: 16px; }
+  .about-features { grid-template-columns: 1fr; }
+}
 .contrib-l1 { background: #14532d; border-color: rgba(34, 197, 94, 0.25); }
 .contrib-l2 { background: #15803d; border-color: rgba(34, 197, 94, 0.35); }
 .contrib-l3 { background: #22c55e; border-color: rgba(34, 197, 94, 0.45); }
@@ -2709,27 +2866,92 @@ def render_home(
     else:
         top3_html = '<div class="card empty-state">No public repositories hosted yet.</div>'
 
-    # Signed-out homepage: compact welcome bar + monthly strip + Top 3 Repositories (no All Repos dump, no Orgs sidebar)
+    # Signed-out homepage: Obsidian & Vermilion About page + Top 3 Repositories (no All Repos dump, no Orgs sidebar)
     if not user:
-        welcome_bar = f"""
-        <div class="quick-actions-bar">
-          <div style="font-size:13px;color:var(--text-secondary);">
-            <strong style="color:var(--text);">AchillesHub</strong> &middot; Self-hosted Git forge over Smart HTTP.
+        hero_logo = (
+            '<svg width="52" height="52" viewBox="0 0 512 512" fill="none" aria-hidden="true" '
+            'style="display:block;border-radius:11px;">'
+            '<rect width="512" height="512" rx="76" fill="#18181B"/>'
+            '<polygon points="256,88 326,204 256,320 186,204" fill="#FF5A1F"/>'
+            '<polygon points="72,390 440,390 512,512 0,512" fill="#FF5A1F"/>'
+            '<path d="M242,8 C249,-2 263,-2 270,8 L512,414 L512,512 L440,390 L72,390 L0,512 L0,414 Z '
+            'M256,88 L116,320 L396,320 Z" fill="#FAFAFA" fill-rule="evenodd"/>'
+            '<rect x="6" y="6" width="500" height="500" rx="70" stroke="rgba(255,255,255,0.14)" stroke-width="12"/>'
+            "</svg>"
+        )
+        about_html = f"""
+        <section class="about-hero">
+          <div>
+            <div class="about-mark">{hero_logo}</div>
+            <h1 class="about-title">Git hosting built for <span>real languages.</span></h1>
+            <p class="about-lead">
+              AchillesHub is a fast, self-hosted Git forge over Smart HTTP with accurate language detection,
+              bidirectional GitHub sync, a live Markdown builder, and the <code>ah</code> terminal CLI&mdash;without the bloat.
+            </p>
+            <div class="about-actions">
+              <a class="btn btn-vermilion" href="/login">Sign in</a>
+              <a class="btn" href="/orgs">{ICON_ORG} Organizations</a>
+              <a class="btn" href="/monthly">{ICON_AWARD} Repo of the Month</a>
+              <a class="btn btn-ghost" href="/search">{ICON_SEARCH} Search</a>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <a class="btn btn-sm btn-primary" href="/login">Sign in</a>
-            <a class="btn btn-sm" href="/orgs">{ICON_ORG} Organizations</a>
-            <a class="btn btn-sm" href="/monthly">{ICON_AWARD} Repo of the Month</a>
-            <a class="btn btn-sm" href="/search">{ICON_SEARCH} Search</a>
+          <div class="about-terminal" aria-label="AchillesHub CLI example">
+            <div class="about-term-bar">
+              <span class="about-term-dots"><i></i><i></i><i></i></span>
+              <span>ah &mdash; hub.mandrusia.tech</span>
+            </div>
+            <div class="about-term-body">
+              <div><span class="about-term-prompt">$</span> <span class="about-term-cmd">git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git</span></div>
+              <div class="about-term-dim">Cloning into &apos;AUPL&apos;... done.</div>
+              <div style="margin-top:10px;"><span class="about-term-prompt">$</span> <span class="about-term-cmd">ah repo langs AchillesOrg/AUPL</span></div>
+              <div class="about-term-bar-visual">
+                <span style="width:99.5%;background:#FF5A1F;"></span>
+                <span style="width:0.5%;background:#89E051;"></span>
+              </div>
+              <div><span style="color:#FF5A1F;">&#9679;</span> AUPL &nbsp;&nbsp;<span class="num">99.8%</span> <span class="about-term-dim">(1.4 MB)</span></div>
+              <div><span style="color:#89E051;">&#9679;</span> Shell &nbsp;<span class="num">&nbsp;0.2%</span> <span class="about-term-dim">(2.4 KB)</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="about-features" aria-label="Core capabilities">
+          <div class="about-feature">
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Native language intelligence</div>
+            <p>Recognizes AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, DPL, AchSH, and every mainstream language cleanly&mdash;never mislabeling your compiler as 100% Shell.</p>
+          </div>
+          <div class="about-feature">
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Bidirectional GitHub sync</div>
+            <p>Sign in with GitHub OAuth to mirror your personal repositories and organizations automatically, pushing and pulling refs in both directions.</p>
+          </div>
+          <div class="about-feature">
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Live Markdown builder &amp; Explain</div>
+            <p>Edit and preview Markdown files side by side and commit straight to Git, or run deterministic offline explanations on source files right in the browser.</p>
+          </div>
+          <div class="about-feature">
+            <div class="about-feature-head"><span class="about-feature-dot"></span>Fast terminal workflow</div>
+            <p>Use standard <code>git clone</code> and <code>git push</code> over HTTPS, or drive repos, issues, pull requests, and releases from your terminal with <code>ah</code>.</p>
+          </div>
+        </section>
+        """
+        cta_strip = f"""
+        <div class="about-cta-strip">
+          <div>
+            <div style="font-size:14px;font-weight:600;color:var(--text);">Host your own repositories and organizations</div>
+            <div style="font-size:12.5px;color:var(--text-secondary);">Sign in with GitHub or create a local account to start pushing over Smart HTTP.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-sm btn-vermilion" href="/login">Get started</a>
+            <a class="btn btn-sm" href="/monthly">Vote: Repo of the Month</a>
           </div>
         </div>
         """
         body = f"""
-        {welcome_bar}
+        {about_html}
         {monthly_strip}
         {top3_html}
+        {cta_strip}
         """
-        return render_page("Explore", body, user=None, query=query, prefs=prefs, active_nav="home")
+        return render_page("About", body, user=None, query=query, prefs=prefs, active_nav="home")
 
     # Signed-in homepage: 3-column GitHub-style Dashboard
     uname = user["username"]
