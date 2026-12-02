@@ -2151,15 +2151,17 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 self.db.create_repo(owner, name, description=description, is_private=is_private)
                 lic_file, lic_body = self._build_initial_license(lic_choice, owner, custom_lic)
                 if lic_file and lic_body:
-                    commit_file_to_bare_repo(
+                    ok_lic, err_lic = commit_file_to_bare_repo(
                         rpath,
                         branch="main",
                         filepath=lic_file,
-                        content=lic_body,
-                        commit_msg=f"Add {lic_file}",
+                        content_bytes=lic_body.encode("utf-8"),
+                        message=f"Add {lic_file}",
                         author_name=user["username"],
                         author_email=user.get("email") or f"{user['username']}@achilleshub.local",
                     )
+                    if not ok_lic:
+                        raise ValueError(f"Repository created, but failed to add license: {err_lic}")
             except Exception as exc:
                 self._send_html(render_new_repo_page(self.db.list_orgs(), user, error=str(exc), prefs=prefs), status=400)
                 return
@@ -2260,7 +2262,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
     def _build_initial_license(self, choice: str, owner: str, custom_text: str) -> tuple[str, str]:
         year = datetime.now(timezone.utc).year
-        if choice in ("dpl-0.6", "dpl"):
+        if choice in ("dpl-0.6", "dpl", "dpl-6.7"):
             body = (
                 'license "Daniel Public License" {\n'
                 "    version 0.6\n"

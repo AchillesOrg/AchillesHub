@@ -1110,13 +1110,52 @@ code {
   position: relative;
   margin: 12px 0;
 }
-.markdown-body .md-code-lang {
+.markdown-body .md-code-toolbar {
   position: absolute;
   top: 7px;
-  right: 10px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 2;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  padding: 2px 2px 2px 6px;
+  border-radius: var(--radius-sm);
+}
+.markdown-body .md-code-lang {
   font-size: 11px;
   font-family: var(--font-mono);
   color: var(--text-muted);
+  user-select: none;
+}
+.markdown-body .md-code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 140ms ease, background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.markdown-body .md-code-wrap:hover .md-code-copy,
+.markdown-body .md-code-copy:focus-visible {
+  opacity: 1;
+}
+.markdown-body .md-code-copy:hover {
+  background: var(--elevated);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.markdown-body .md-code-copy.is-copied {
+  opacity: 1;
+  color: #3FB950;
+  border-color: rgba(63, 185, 80, 0.45);
 }
 .markdown-body pre {
   background: var(--bg);
@@ -1125,6 +1164,9 @@ code {
   padding: 12px 14px;
   overflow-x: auto;
   margin: 0;
+}
+.markdown-body .md-code-wrap pre {
+  padding-right: 92px;
 }
 .markdown-body pre code { background: none; border: none; padding: 0; }
 .markdown-body blockquote {
@@ -1754,8 +1796,8 @@ body.sidebar-open .sidebar-backdrop {
   line-height: 1.04;
   letter-spacing: -0.035em;
   color: var(--text);
-  max-width: 15ch;
-  text-wrap: balance;
+  max-width: 19ch;
+  text-wrap: normal;
 }
 .about-title .dot {
   color: #FF5A1F;
@@ -2385,6 +2427,59 @@ body.wrap-lines .editor-textarea { white-space: pre-wrap; word-break: break-word
 """
 
 JS = """
+function _copyString(text, onDone) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(onDone).catch(() => {
+      _copyFallback(text);
+      onDone();
+    });
+  } else {
+    _copyFallback(text);
+    onDone();
+  }
+}
+function _copyFallback(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+}
+const _COPY_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';
+const _CHECK_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg>';
+function copyCodeBlock(btn) {
+  const wrap = btn.closest('.md-code-wrap');
+  const code = wrap && wrap.querySelector('pre code');
+  if (!code) return;
+  const text = code.innerText.replace(/\n$/, '');
+  _copyString(text, () => {
+    btn.classList.add('is-copied');
+    btn.innerHTML = _CHECK_ICON_SVG;
+    btn.setAttribute('title', 'Copied');
+    clearTimeout(btn._copyTimer);
+    btn._copyTimer = setTimeout(() => {
+      btn.classList.remove('is-copied');
+      btn.innerHTML = _COPY_ICON_SVG;
+      btn.setAttribute('title', 'Copy');
+    }, 1600);
+  });
+}
+function copyBlobCode(btn) {
+  const card = btn.closest('.card');
+  const cells = card ? card.querySelectorAll('.code-table tr td:nth-child(2)') : [];
+  if (!cells.length) return;
+  const lines = [];
+  cells.forEach((td) => { lines.push(td.textContent); });
+  _copyString(lines.join('\n'), () => {
+    const orig = btn.textContent;
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  });
+}
 function copyCloneUrl(btn) {
   const input = btn.parentElement.querySelector('input');
   if (!input) return;
@@ -2678,15 +2773,34 @@ def render_language_bar(langs: list[dict[str, Any]], highlight_achilles: bool = 
     return f'<div class="lang-bar">{"".join(segments)}</div><div class="lang-list">{"".join(items)}</div>'
 
 
-def render_dpl_sidebar(dpl: dict[str, Any] | None) -> str:
+def render_dpl_sidebar(
+    dpl: dict[str, Any] | None,
+    repo_base: str = "",
+    ref: str = "main",
+) -> str:
     if not dpl:
         return ""
     ver = f' <span class="pill">v{esc(dpl["version"])}</span>' if dpl.get("version") else ""
+    lic_href = (
+        f'{repo_base}/blob/{quote(ref, safe="")}/{quote(dpl["filename"], safe="/")}'
+        if repo_base and dpl.get("filename")
+        else ""
+    )
+    title_html = (
+        f'<a href="{lic_href}" style="color:var(--text);font-weight:550;">{esc(dpl["title"])}</a>'
+        if lic_href
+        else esc(dpl["title"])
+    )
+    file_html = (
+        f'<a href="{lic_href}" style="color:var(--text-muted);">{esc(dpl["filename"])}</a>'
+        if lic_href
+        else esc(dpl["filename"])
+    )
     parts = [
         '<div class="sidebar-section">',
         '<h3 class="sidebar-title">License</h3>',
-        f'<div style="font-weight:550;font-size:13px;margin-bottom:2px;">{esc(dpl["title"])}{ver}</div>',
-        f'<div style="font-size:11.5px;color:var(--text-muted);font-family:var(--font-mono);margin-bottom:8px;">{esc(dpl["filename"])}</div>',
+        f'<div style="font-weight:550;font-size:13px;margin-bottom:2px;">{title_html}{ver}</div>',
+        f'<div style="font-size:11.5px;color:var(--text-muted);font-family:var(--font-mono);margin-bottom:8px;">{file_html}</div>',
     ]
     if dpl.get("permit"):
         pills = "".join(f'<span class="pill pill-permit">{esc(p)}</span>' for p in dpl["permit"])
@@ -2929,7 +3043,7 @@ def render_home(
         <div class="about-shell">
           <section class="about-hero">
             <div class="about-mark about-enter">{hero_logo}</div>
-            <h1 class="about-title" id="about-hero-title" data-tw-text="Git hosting for custom languages" data-tw-dot=".">Git hosting for custom languages<span class="dot">.</span></h1>
+            <h1 class="about-title" id="about-hero-title" data-tw-text="Fast Git hosting you actually own" data-tw-dot=".">Fast Git hosting you actually own<span class="dot">.</span></h1>
             <script>
             (function() {{
               var h = document.getElementById('about-hero-title');
@@ -3909,7 +4023,7 @@ git push -u origin main</pre>
         <h3 class="sidebar-title">Languages</h3>
         {render_language_bar(languages, highlight_achilles=highlight_achilles)}
       </div>
-      {render_dpl_sidebar(dpl)}
+      {render_dpl_sidebar(dpl, repo_base=base, ref=ref)}
       {sync_sidebar}
     </aside>
     """
@@ -3998,6 +4112,7 @@ def render_blob_view(
     raw_url = f"{base}/raw/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
     edit_url = f"{base}/edit/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
     edit_btn = "" if is_binary else f'<a class="btn btn-sm" href="{edit_url}">{ICON_EDIT} Edit</a>'
+    copy_blob_btn = "" if is_binary else '<button type="button" class="btn btn-sm" onclick="copyBlobCode(this)">Copy</button>'
     if is_binary:
         content_block = f'<div class="empty-state">Binary file ({fmt_size(size_bytes)}). <a href="{raw_url}">Download raw</a></div>'
     else:
@@ -4015,6 +4130,7 @@ def render_blob_view(
         </div>
         <div style="display:flex;gap:6px;align-items:center;">
           {explain_btn}
+          {copy_blob_btn}
           {edit_btn}
           <a class="btn btn-sm" href="{raw_url}">Raw</a>
         </div>

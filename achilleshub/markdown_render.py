@@ -212,7 +212,16 @@ def render_markdown(md_text: str) -> str:
                 for cl in code_lines
             ]
             lang_badge = f'<span class="md-code-lang">{html.escape(lang_name or lang_hint)}</span>' if (lang_name or lang_hint) else ""
-            out.append(f'<div class="md-code-wrap">{lang_badge}<pre><code>' + "\n".join(rendered_lines) + "</code></pre></div>")
+            copy_btn = (
+                '<button type="button" class="md-code-copy" onclick="copyCodeBlock(this)" '
+                'aria-label="Copy code" title="Copy">'
+                '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+                '<rect x="5" y="5" width="9" height="9" rx="1.5"/>'
+                '<path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/>'
+                "</svg></button>"
+            )
+            toolbar = f'<div class="md-code-toolbar">{lang_badge}{copy_btn}</div>'
+            out.append(f'<div class="md-code-wrap">{toolbar}<pre><code>' + "\n".join(rendered_lines) + "</code></pre></div>")
             continue
 
         # Blank line
