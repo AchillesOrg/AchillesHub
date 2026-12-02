@@ -3043,7 +3043,7 @@ def render_home(
         <div class="about-shell">
           <section class="about-hero">
             <div class="about-mark about-enter">{hero_logo}</div>
-            <h1 class="about-title" id="about-hero-title" data-tw-text="Fast Git hosting you actually own" data-tw-dot=".">Fast Git hosting you actually own<span class="dot">.</span></h1>
+            <h1 class="about-title" id="about-hero-title" data-tw-text="GitHub, debloated" data-tw-dot=".">GitHub, debloated<span class="dot">.</span></h1>
             <script>
             (function() {{
               var h = document.getElementById('about-hero-title');
