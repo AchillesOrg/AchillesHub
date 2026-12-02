@@ -306,7 +306,8 @@ def collect_commit_dates(
     """
     if not os.path.isdir(repo_path) or is_empty_repo(repo_path):
         return {}
-    proc = _run_git(repo_path, ["log", "--all", f"--since={since_date}", "--format=%H%x1f%cs%x1f%an%x1f%ae"])
+    ref = get_default_branch(repo_path) or "HEAD"
+    proc = _run_git(repo_path, ["log", ref, "--no-merges", f"--since={since_date}", "--format=%H%x1f%as%x1f%an%x1f%ae"])
     if proc.returncode != 0:
         return {}
     patterns = [p.strip().lower() for p in (author_patterns or []) if p and p.strip()]

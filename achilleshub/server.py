@@ -61,6 +61,7 @@ from .git_ops import (
 )
 from .github_sync import (
     SyncScheduler,
+    fetch_github_contributions,
     github_whoami,
     resolve_github_token,
     sync_all_repos,
@@ -1650,35 +1651,42 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             starred_repos = self._enrich_repos(self.db.list_starred_repos(acct["id"], include_private=user is not None))
             contributions = {}
             if tab not in ("repositories", "stars"):
-                since_dt = (datetime.now(timezone.utc) - timedelta(days=372)).strftime("%Y-%m-%d")
-                seen_shas: set[str] = set()
-                # Scan all of the user's own repositories
-                for r in repos:
-                    rpath = repo_disk_path(self.app.data_dir, r["owner"], r["name"])
-                    for d, cnt in collect_commit_dates(rpath, since_dt, seen_shas=seen_shas).items():
-                        contributions[d] = contributions.get(d, 0) + cnt
-                # Also scan organization repositories, filtering by author name/email/github_login/username
-                author_patterns = [
-                    p
-                    for p in (
-                        acct.get("username"),
-                        acct.get("display_name"),
-                        acct.get("email"),
-                        acct.get("github_login"),
-                    )
-                    if p and str(p).strip()
-                ]
-                if author_patterns:
-                    for o in self.db.list_orgs():
-                        for orp in self.db.list_repos(owner=o["name"], include_private=user is not None):
-                            rpath = repo_disk_path(self.app.data_dir, orp["owner"], orp["name"])
-                            for d, cnt in collect_commit_dates(
-                                rpath,
-                                since_dt,
-                                author_patterns=author_patterns,
-                                seen_shas=seen_shas,
-                            ).items():
-                                contributions[d] = contributions.get(d, 0) + cnt
+                gh_login = (acct.get("github_login") or "").strip()
+                gh_cal: dict[str, int] | None = None
+                if gh_login:
+                    gh_tok = (acct.get("github_token") or "").strip() or resolve_github_token(self.db)
+                    if gh_tok:
+                        gh_cal = fetch_github_contributions(gh_login, gh_tok)
+                if gh_cal is not None:
+                    contributions = gh_cal
+                else:
+                    since_dt = (datetime.now(timezone.utc) - timedelta(days=372)).strftime("%Y-%m-%d")
+                    seen_shas: set[str] = set()
+                    author_patterns = [
+                        p
+                        for p in (
+                            acct.get("username"),
+                            acct.get("display_name"),
+                            acct.get("email"),
+                            acct.get("github_login"),
+                        )
+                        if p and str(p).strip()
+                    ]
+                    for r in repos:
+                        rpath = repo_disk_path(self.app.data_dir, r["owner"], r["name"])
+                        for d, cnt in collect_commit_dates(rpath, since_dt, seen_shas=seen_shas).items():
+                            contributions[d] = contributions.get(d, 0) + cnt
+                    if author_patterns:
+                        for o in self.db.list_orgs():
+                            for orp in self.db.list_repos(owner=o["name"], include_private=user is not None):
+                                rpath = repo_disk_path(self.app.data_dir, orp["owner"], orp["name"])
+                                for d, cnt in collect_commit_dates(
+                                    rpath,
+                                    since_dt,
+                                    author_patterns=author_patterns,
+                                    seen_shas=seen_shas,
+                                ).items():
+                                    contributions[d] = contributions.get(d, 0) + cnt
 
         self._send_html(
             render_owner_profile(

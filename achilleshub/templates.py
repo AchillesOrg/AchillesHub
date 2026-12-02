@@ -1572,14 +1572,14 @@ body.sidebar-open .sidebar-backdrop {
   border-radius: var(--radius);
 }
 .contrib-scroll { overflow-x: auto; padding-bottom: 4px; }
-.contrib-wrap { display: inline-block; }
+.contrib-wrap { display: block; width: 100%; min-width: 560px; }
 .contrib-months {
   display: grid;
-  grid-template-columns: repeat(53, 11px);
-  gap: 3px;
-  margin-left: 32px;
+  grid-template-columns: repeat(53, minmax(0, 1fr));
+  gap: 2px;
+  margin-left: 30px;
   margin-bottom: 5px;
-  font-size: 10.5px;
+  font-size: 10px;
   line-height: 12px;
   color: var(--text-muted);
   user-select: none;
@@ -1590,31 +1590,35 @@ body.sidebar-open .sidebar-backdrop {
 }
 .contrib-body {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
+  width: 100%;
 }
 .contrib-weekdays {
   display: grid;
-  grid-template-rows: repeat(7, 11px);
-  gap: 3px;
-  width: 26px;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 2px;
+  width: 24px;
   margin-right: 6px;
-  font-size: 10px;
-  line-height: 11px;
+  font-size: 9.5px;
+  line-height: 1;
   color: var(--text-muted);
   text-align: right;
+  align-items: center;
   user-select: none;
   flex-shrink: 0;
 }
 .contrib-grid {
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-auto-flow: column;
-  grid-template-rows: repeat(7, 11px);
-  grid-auto-columns: 11px;
-  gap: 3px;
+  grid-template-rows: repeat(7, 1fr);
+  grid-template-columns: repeat(53, minmax(0, 1fr));
+  gap: 2px;
 }
 .contrib-cell {
-  width: 11px;
-  height: 11px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
   border-radius: 2px;
   background: var(--elevated);
   border: 1px solid rgba(128, 128, 128, 0.08);

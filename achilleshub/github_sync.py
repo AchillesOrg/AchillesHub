@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -640,3 +641,66 @@ class SyncScheduler:
                     sync_repo_pull(self.db, self.data_dir, r["owner"], r["name"])
             except Exception:
                 pass
+
+
+_CONTRIB_CACHE: dict[str, tuple[float, dict[str, int]]] = {}
+_CONTRIB_CACHE_TTL = 600.0  # 10 minutes
+
+
+def fetch_github_contributions(github_login: str, token: str = "") -> dict[str, int] | None:
+    """Fetch exact daily contribution counts from GitHub's GraphQL API (10-min cache)."""
+    login = (github_login or "").strip()
+    tok = (token or "").strip()
+    if not login or not tok:
+        return None
+    cache_key = login.lower()
+    now = time.time()
+    cached = _CONTRIB_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _CONTRIB_CACHE_TTL:
+        return dict(cached[1])
+
+    query = (
+        "query($login:String!){"
+        "user(login:$login){"
+        "contributionsCollection{"
+        "contributionCalendar{"
+        "weeks{contributionDays{date contributionCount}}"
+        "}}}}"
+    )
+    payload = json.dumps({"query": query, "variables": {"login": login}}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{GITHUB_API_BASE}/graphql",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "AchillesHub/0.1",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+    weeks = (
+        (data.get("data") or {})
+        .get("user", {})
+        .get("contributionsCollection", {})
+        .get("contributionCalendar", {})
+        .get("weeks")
+    )
+    if not isinstance(weeks, list):
+        return None
+
+    result: dict[str, int] = {}
+    for w in weeks:
+        for day in (w.get("contributionDays") or []):
+            d = str(day.get("date") or "")
+            cnt = int(day.get("contributionCount") or 0)
+            if d and cnt > 0:
+                result[d] = cnt
+    _CONTRIB_CACHE[cache_key] = (now, result)
+    return dict(result)

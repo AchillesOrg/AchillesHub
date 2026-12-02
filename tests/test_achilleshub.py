@@ -932,7 +932,7 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("Pinned", prof_html)
         self.assertIn("my-tool", prof_html)
         self.assertIn("contrib-grid", prof_html)
-        self.assertIn("contributions in the last year", prof_html)
+        self.assertRegex(prof_html, r"contributions? in the last year")
         self.assertIn(">Follow<", prof_html)
 
         # Bob follows Alice
