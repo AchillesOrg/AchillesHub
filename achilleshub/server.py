@@ -2260,10 +2260,10 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
     def _build_initial_license(self, choice: str, owner: str, custom_text: str) -> tuple[str, str]:
         year = datetime.now(timezone.utc).year
-        if choice == "dpl-6.7":
+        if choice in ("dpl-0.6", "dpl"):
             body = (
                 'license "Daniel Public License" {\n'
-                "    version 6.7\n"
+                "    version 0.6\n"
                 f'    author "{owner}"\n\n'
                 "    permit {\n"
                 "        use\n"

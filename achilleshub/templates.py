@@ -1760,6 +1760,38 @@ body.sidebar-open .sidebar-backdrop {
 .about-title .dot {
   color: #FF5A1F;
 }
+.about-tw {
+  position: relative;
+  display: block;
+}
+.about-tw-sizer {
+  visibility: hidden;
+  display: block;
+}
+.about-tw-live {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.about-tw-caret {
+  display: inline-block;
+  width: 0.08em;
+  min-width: 3px;
+  height: 0.86em;
+  margin-left: 0.06em;
+  background: #FF5A1F;
+  vertical-align: -0.08em;
+  border-radius: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes aboutCaretBlink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+  .about-tw-caret.is-done {
+    animation: aboutCaretBlink 1.05s steps(1, end) infinite;
+  }
+}
 .about-lead {
   margin: 0 0 32px;
   font-size: 17px;
@@ -2897,7 +2929,43 @@ def render_home(
         <div class="about-shell">
           <section class="about-hero">
             <div class="about-mark about-enter">{hero_logo}</div>
-            <h1 class="about-title about-enter">Git hosting for languages the others miss<span class="dot">.</span></h1>
+            <h1 class="about-title" id="about-hero-title" data-tw-text="Git hosting for custom languages" data-tw-dot=".">Git hosting for custom languages<span class="dot">.</span></h1>
+            <script>
+            (function() {{
+              var h = document.getElementById('about-hero-title');
+              if (!h) return;
+              if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+              var txt = h.getAttribute('data-tw-text') || '';
+              var dot = h.getAttribute('data-tw-dot') || '';
+              h.setAttribute('aria-label', txt + dot);
+              h.innerHTML =
+                '<span class="about-tw">' +
+                  '<span class="about-tw-sizer" aria-hidden="true">' + txt + '<span class="dot">' + dot + '</span></span>' +
+                  '<span class="about-tw-live" aria-hidden="true"><span class="about-tw-out"></span><span class="about-tw-caret"></span></span>' +
+                '</span>';
+              var out = h.querySelector('.about-tw-out');
+              var caret = h.querySelector('.about-tw-caret');
+              var i = 0;
+              function step() {{
+                if (i < txt.length) {{
+                  i += 1;
+                  out.textContent = txt.slice(0, i);
+                  var ch = txt.charAt(i - 1);
+                  var delay = ch === ' ' ? 72 : 38;
+                  setTimeout(step, delay);
+                }} else {{
+                  if (dot) {{
+                    var d = document.createElement('span');
+                    d.className = 'dot';
+                    d.textContent = dot;
+                    out.appendChild(d);
+                  }}
+                  if (caret) caret.classList.add('is-done');
+                }}
+              }}
+              setTimeout(step, 140);
+            }})();
+            </script>
             <p class="about-lead about-enter about-enter-2">
               Self-hosted Git over Smart HTTP, two-way GitHub sync, and the <code>ah</code> terminal client.
             </p>
@@ -4458,7 +4526,7 @@ def render_new_repo_page(orgs: list[dict[str, Any]], user: dict[str, Any], error
           <label>License (optional)</label>
           <select name="license" onchange="document.getElementById('custom-lic-box').style.display=this.value==='custom'?'block':'none';">
             <option value="">None</option>
-            <option value="dpl-6.7">Daniel Public License (DPL v6.7)</option>
+            <option value="dpl-0.6">Daniel Public License (DPL v0.6)</option>
             <option value="mit">MIT License</option>
             <option value="apache-2.0">Apache License 2.0</option>
             <option value="gpl-3.0">GNU GPL v3.0</option>
