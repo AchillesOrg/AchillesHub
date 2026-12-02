@@ -2603,6 +2603,8 @@ def render_home(
     highlight_achilles: bool = False,
     prefs: dict[str, Any] | None = None,
     monthly_leader: dict[str, Any] | None = None,
+    feed_mode: bool = False,
+    feed_items: list[dict[str, Any]] | None = None,
 ) -> str:
     # Search results mode (/?q=...)
     if query:
@@ -2808,6 +2810,69 @@ def render_home(
         """
     )
 
+    if feed_mode:
+        cards_html = []
+        for item in (feed_items or []):
+            r = item["repo"]
+            href = f"/{quote(r['owner'])}/{quote(r['name'])}"
+            r_langs = r.get("languages") or []
+            lang_chip = ""
+            if r_langs:
+                p0 = r_langs[0]
+                lang_chip = f'<span class="lang-item" style="font-size:11.5px;"><span class="lang-dot" style="background:{esc(p0["color"])};"></span><span>{esc(p0["name"])}</span></span>'
+            ts = str(item.get("timestamp") or "")[:10]
+            verb = "pushed to" if item["kind"] == "commit" else "created"
+            sha_chip = f'<span class="pill" style="font-family:var(--font-mono);">{esc(item["sha"])}</span>' if item.get("sha") else ""
+            star_lbl = "Starred" if item.get("is_starred") else "Star"
+            cards_html.append(
+                f"""
+                <div class="card" style="padding:14px 16px;margin-bottom:10px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12.5px;color:var(--text-secondary);">
+                    <div><strong style="color:var(--text);">{esc(item['actor'])}</strong> {verb} <a href="{href}" style="font-weight:550;">{esc(r['owner'])}/{esc(r['name'])}</a> {sha_chip}</div>
+                    <span class="num" style="color:var(--text-muted);font-size:11.5px;">{esc(ts)}</span>
+                  </div>
+                  <div style="padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                    <div style="min-width:0;">
+                      <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{esc(item['title'])}</div>
+                      <div style="display:flex;align-items:center;gap:12px;font-size:11.5px;color:var(--text-muted);">
+                        {lang_chip}
+                        <span class="stat-chip">{ICON_STAR}{int(r.get('star_count') or 0)}</span>
+                        <span class="stat-chip">{ICON_FORK}{int(r.get('fork_count') or 0)}</span>
+                      </div>
+                    </div>
+                    <form method="post" action="{href}/star" style="margin:0;flex-shrink:0;">
+                      <button class="btn btn-sm" type="submit">{ICON_STAR} {star_lbl}</button>
+                    </form>
+                  </div>
+                </div>
+                """
+            )
+        center_html = f"""
+        <div class="page-toolbar" style="margin-bottom:12px;">
+          <div class="page-title-row">
+            <h1>Feed</h1>
+            <span class="count-badge">{len(cards_html)}</span>
+          </div>
+          <a class="btn btn-sm" href="/orgs">Manage followed orgs</a>
+        </div>
+        {"".join(cards_html) or '<div class="card empty-state">No recent activity yet. Follow an organization or push a commit to populate your feed.</div>'}
+        {top3_html}
+        """
+    else:
+        center_html = f"""
+        <div class="quick-actions-bar" style="margin-bottom:18px;">
+          <div style="font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--text);">Welcome back, {esc(disp)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
+            <a class="btn btn-sm" href="/import">Import</a>
+            <a class="btn btn-sm" href="/orgs/new">New org</a>
+            <a class="btn btn-sm" href="/search">{ICON_SEARCH} Code search</a>
+          </div>
+        </div>
+        {your_repos_html}
+        {top3_html}
+        """
+
     body = f"""
     <div class="dash-grid">
       <aside class="dash-rail">
@@ -2819,7 +2884,8 @@ def render_home(
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:2px;">
-          <a class="dash-repo-link" style="background:var(--elevated);font-weight:550;" href="/">{ICON_HOME}<span>Home</span></a>
+          <a class="dash-repo-link" style="{'' if feed_mode else 'background:var(--elevated);font-weight:550;'}" href="/">{ICON_HOME}<span>Home</span></a>
+          <a class="dash-repo-link" style="{'background:var(--elevated);font-weight:550;' if feed_mode else ''}" href="/feed">{ICON_COMMIT}<span>Feed</span></a>
           <a class="dash-repo-link" href="/{quote(uname)}">{ICON_USER}<span>Profile</span></a>
           <a class="dash-repo-link" href="/orgs">{ICON_ORG}<span>Organizations</span></a>
           <a class="dash-repo-link" href="/monthly">{ICON_AWARD}<span>Repo of the Month</span></a>
@@ -2835,17 +2901,7 @@ def render_home(
         </div>
       </aside>
       <div>
-        <div class="quick-actions-bar" style="margin-bottom:18px;">
-          <div style="font-size:16px;font-weight:600;letter-spacing:-0.02em;color:var(--text);">Welcome back, {esc(disp)}</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <a class="btn btn-sm btn-primary" href="/new">{ICON_PLUS} New repository</a>
-            <a class="btn btn-sm" href="/import">Import</a>
-            <a class="btn btn-sm" href="/orgs/new">New org</a>
-            <a class="btn btn-sm" href="/search">{ICON_SEARCH} Code search</a>
-          </div>
-        </div>
-        {your_repos_html}
-        {top3_html}
+        {center_html}
       </div>
       <aside class="dash-rail dash-right">
         <div class="sidebar-section">
@@ -2861,7 +2917,7 @@ def render_home(
       </aside>
     </div>
     """
-    return render_page("Dashboard", body, user=user, query=query, prefs=prefs, active_nav="home")
+    return render_page("Feed" if feed_mode else "Dashboard", body, user=user, query=query, prefs=prefs, active_nav="home")
 
 
 def _render_contributions_heatmap(contributions: dict[str, int]) -> str:

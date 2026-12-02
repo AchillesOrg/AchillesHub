@@ -487,6 +487,70 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/feed":
+            if not user:
+                self._redirect("/login")
+                return
+            all_repos = self._enrich_repos(self.db.list_repos(include_private=True))
+            orgs = self.db.list_followed_orgs(user["id"], include_private_counts=True)
+            followed_owners = {user["username"].lower()} | {o["name"].lower() for o in orgs}
+            feed_items: list[dict[str, Any]] = []
+            # Recent repositories & latest commits from followed orgs/users (or top public repos if none followed)
+            candidate_repos = [r for r in all_repos if r["owner"].lower() in followed_owners] or all_repos[:15]
+            for r in candidate_repos[:18]:
+                rpath = repo_disk_path(self.app.data_dir, r["owner"], r["name"])
+                ref = get_default_branch(rpath) if not is_empty_repo(rpath) else r["default_branch"]
+                commits = [] if is_empty_repo(rpath) else list_commits(rpath, ref, limit=1)
+                if commits:
+                    c = commits[0]
+                    feed_items.append(
+                        {
+                            "kind": "commit",
+                            "repo": r,
+                            "actor": c.get("author") or r["owner"],
+                            "title": c.get("subject") or "Updated repository",
+                            "sha": c.get("short_sha") or "",
+                            "timestamp": c.get("date") or r.get("created_at") or "",
+                            "is_starred": self.db.is_starred(user["id"], r["id"]),
+                        }
+                    )
+                else:
+                    feed_items.append(
+                        {
+                            "kind": "repo",
+                            "repo": r,
+                            "actor": r["owner"],
+                            "title": f"created {r['owner']}/{r['name']}",
+                            "sha": "",
+                            "timestamp": r.get("created_at") or "",
+                            "is_starred": self.db.is_starred(user["id"], r["id"]),
+                        }
+                    )
+            feed_items.sort(key=lambda x: str(x.get("timestamp") or ""), reverse=True)
+            month = current_month_str()
+            vote_counts = self.db.get_monthly_vote_counts(month)
+            monthly_leader = None
+            if vote_counts:
+                pub_repos = [r for r in all_repos if not r["is_private"] and int(r["id"]) in vote_counts]
+                if pub_repos:
+                    pub_repos.sort(key=lambda r: (vote_counts.get(int(r["id"]), 0), int(r.get("star_count") or 0)), reverse=True)
+                    top = dict(pub_repos[0])
+                    top["votes"] = vote_counts[int(top["id"])]
+                    monthly_leader = top
+            self._send_html(
+                render_home(
+                    all_repos,
+                    orgs,
+                    user=user,
+                    highlight_achilles=highlight_achilles,
+                    prefs=prefs,
+                    monthly_leader=monthly_leader,
+                    feed_mode=True,
+                    feed_items=feed_items[:20],
+                )
+            )
+            return
+
         if path == "/search":
             q = (qs.get("q") or [""])[0].strip()
             repos = self._enrich_repos(self.db.list_repos(include_private=user is not None, query=q)) if q else []
