@@ -688,6 +688,31 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path in ("/about", "/home"):
+            all_repos = self._enrich_repos(self.db.list_repos(include_private=False))
+            month = current_month_str()
+            vote_counts = self.db.get_monthly_vote_counts(month)
+            monthly_leader = None
+            if vote_counts:
+                pub_repos = [r for r in all_repos if int(r["id"]) in vote_counts]
+                if pub_repos:
+                    pub_repos.sort(key=lambda r: (vote_counts.get(int(r["id"]), 0), int(r.get("star_count") or 0)), reverse=True)
+                    top = dict(pub_repos[0])
+                    top["votes"] = vote_counts[int(top["id"])]
+                    monthly_leader = top
+            self._send_html(
+                render_home(
+                    all_repos,
+                    [],
+                    user=user,
+                    highlight_achilles=highlight_achilles,
+                    prefs=prefs,
+                    monthly_leader=monthly_leader,
+                    about_mode=True,
+                )
+            )
+            return
+
         if path == "/feed":
             if not user:
                 self._redirect("/login")

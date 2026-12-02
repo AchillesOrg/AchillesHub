@@ -2779,6 +2779,7 @@ def render_home(
     monthly_leader: dict[str, Any] | None = None,
     feed_mode: bool = False,
     feed_items: list[dict[str, Any]] | None = None,
+    about_mode: bool = False,
 ) -> str:
     # Search results mode (/?q=...)
     if query:
@@ -2866,8 +2867,18 @@ def render_home(
     else:
         top3_html = '<div class="card empty-state">No public repositories hosted yet.</div>'
 
-    # Signed-out homepage: Obsidian & Vermilion About page + Top 3 Repositories (no All Repos dump, no Orgs sidebar)
-    if not user:
+    # Signed-out homepage or explicit /about / /home: Obsidian & Vermilion About page + Top 3 Repositories
+    if not user or about_mode:
+        primary_cta = (
+            '<a class="btn btn-vermilion" href="/">Go to Dashboard</a>'
+            if user
+            else '<a class="btn btn-vermilion" href="/login">Sign in</a>'
+        )
+        bottom_cta = (
+            '<a class="btn btn-sm btn-vermilion" href="/new">New repository</a>'
+            if user
+            else '<a class="btn btn-sm btn-vermilion" href="/login">Get started</a>'
+        )
         hero_logo = (
             '<svg width="52" height="52" viewBox="0 0 512 512" fill="none" aria-hidden="true" '
             'style="display:block;border-radius:11px;">'
@@ -2889,7 +2900,7 @@ def render_home(
               bidirectional GitHub sync, a live Markdown builder, and the <code>ah</code> terminal CLI&mdash;without the bloat.
             </p>
             <div class="about-actions">
-              <a class="btn btn-vermilion" href="/login">Sign in</a>
+              {primary_cta}
               <a class="btn" href="/orgs">{ICON_ORG} Organizations</a>
               <a class="btn" href="/monthly">{ICON_AWARD} Repo of the Month</a>
               <a class="btn btn-ghost" href="/search">{ICON_SEARCH} Search</a>
@@ -2940,7 +2951,7 @@ def render_home(
             <div style="font-size:12.5px;color:var(--text-secondary);">Sign in with GitHub or create a local account to start pushing over Smart HTTP.</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <a class="btn btn-sm btn-vermilion" href="/login">Get started</a>
+            {bottom_cta}
             <a class="btn btn-sm" href="/monthly">Vote: Repo of the Month</a>
           </div>
         </div>
@@ -2951,7 +2962,7 @@ def render_home(
         {top3_html}
         {cta_strip}
         """
-        return render_page("About", body, user=None, query=query, prefs=prefs, active_nav="home")
+        return render_page("About", body, user=user, query=query, prefs=prefs, active_nav="about" if about_mode else "home")
 
     # Signed-in homepage: 3-column GitHub-style Dashboard
     uname = user["username"]
