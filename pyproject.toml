@@ -21,3 +21,6 @@ achhub = "achilleshub.ah_cli:main"
 
 [tool.setuptools.packages.find]
 include = ["achilleshub*"]
+
+[tool.setuptools.package-data]
+achilleshub = ["static/*"]

@@ -10,6 +10,7 @@ import hmac
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tarfile
@@ -343,11 +344,12 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("attribution", repo_html)
         self.assertIn("Achilles Universal Programming Language.", repo_html)
 
-        # Blob viewer with syntax highlighting and offline Explain button
+        # Blob viewer with syntax highlighting, History & Blame (Explain drawer removed from web chrome)
         st, _, blob_html = self._http("/AchillesOrg/AUPL/blob/main/compiler/auplc.aupl")
         self.assertEqual(st, 200)
-        self.assertIn("Offline Explain", blob_html)
-        self.assertIn("toggleExplain", blob_html)
+        self.assertNotIn("explain-drawer", blob_html)
+        self.assertIn("History", blob_html)
+        self.assertIn("Blame", blob_html)
         self.assertIn('class="tok-kw"', blob_html)
 
         # Commits page
@@ -816,7 +818,7 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         st, _, home_html = self._http("/")
         self.assertEqual(st, 200)
         self.assertIn("app-sidebar", home_html)
-        self.assertIn("Repo of the Month", home_html)
+        self.assertNotIn("Repo of the Month", home_html)
         self.assertIn("Sign in", home_html)
         self.assertNotIn(">Sign up<", home_html)
 
@@ -877,7 +879,7 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         # Logged-out homepage does NOT render All Repositories dump or Organizations sidebar list
         st, _, guest_home = self._http("/")
         self.assertEqual(st, 200)
-        self.assertIn("Top Repositories", guest_home)
+        self.assertIn("Public Repositories", guest_home)
         self.assertNotIn("All Repositories", guest_home)
         self.assertNotIn("Your &amp; Followed Organizations", guest_home)
         self.assertNotIn("Browse all organizations", guest_home)
@@ -1163,8 +1165,10 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("avatar-menu", prof_html)
         self.assertIn("avatar-popover", prof_html)
         self.assertIn("/settings/pins", prof_html)
-        # Contribution heatmap CSS & structure (column flow, month labels, weekday labels, tooltips)
-        self.assertIn("grid-auto-flow: column;", prof_html)
+        # Contribution heatmap CSS & structure (column flow in static CSS, month labels, weekday labels, tooltips)
+        st_css, _, css_txt = self._http("/static/app.css")
+        self.assertEqual(st_css, 200)
+        self.assertIn("grid-auto-flow: column;", css_txt)
         self.assertIn("contrib-months", prof_html)
         self.assertIn("contrib-weekdays", prof_html)
         self.assertIn("<span>Mon</span>", prof_html)
@@ -1548,6 +1552,225 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         f2 = json.loads(body)
         self.assertFalse(f2["following"])
         self.assertEqual(f2["follower_count"], f1["follower_count"] - 1)
+
+    def test_static_assets_cache_headers_and_js_syntax(self) -> None:
+        # 1. Verify /static/app.css and /static/app.js serve 200 with immutable cache headers
+        st, hdrs, css_body = self._http("/static/app.css")
+        self.assertEqual(st, 200)
+        self.assertIn("text/css", hdrs.get("Content-Type", ""))
+        self.assertIn("immutable", hdrs.get("Cache-Control", ""))
+        self.assertIn(":root", css_body)
+
+        st, hdrs, js_body = self._http("/static/app.js")
+        self.assertEqual(st, 200)
+        self.assertIn("application/javascript", hdrs.get("Content-Type", ""))
+        self.assertIn("immutable", hdrs.get("Cache-Control", ""))
+        self.assertIn("copyCloneUrl", js_body)
+
+        # 2. Verify HTML pages link static assets instead of inlining ~60KB CSS
+        st, _, home_html = self._http("/")
+        self.assertEqual(st, 200)
+        self.assertIn('/static/app.css?v=', home_html)
+        self.assertIn('/static/app.js?v=', home_html)
+        self.assertNotIn("<style>\n:root", home_html)
+
+        # 3. Run `node --check achilleshub/static/app.js` if node is on PATH
+        node_bin = shutil.which("node")
+        if node_bin:
+            js_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "achilleshub", "static", "app.js")
+            proc = subprocess.run([node_bin, "--check", js_path], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_about_deslop_file_workflows_and_inline_about(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # 1. /about has no fake mockup or AI spec triad, shows real live repos & orgs
+        st, _, about_html = self._http("/about")
+        self.assertEqual(st, 200)
+        self.assertNotIn("about-app-frame", about_html)
+        self.assertNotIn("about-spec-list", about_html)
+        self.assertNotIn("Repo of the Month", about_html)
+        self.assertIn("GitHub, debloated", about_html)
+        self.assertIn("AchillesOrg", about_html)
+        self.assertIn("AUPL", about_html)
+
+        # 2. Repo tree has "Add file" (not ".md Builder") and inline About edit for writers
+        st, _, repo_html = self._http("/AchillesOrg/AUPL", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("Add file", repo_html)
+        self.assertNotIn(".md Builder", repo_html)
+        self.assertIn("about-edit-form", repo_html)
+
+        # 3. Inline About edit updates description
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/about",
+            method="POST",
+            data=urllib.parse.urlencode({"description": "Updated AUPL compiler repo"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(self.server.app.db.get_repo("AchillesOrg", "AUPL")["description"], "Updated AUPL compiler repo")
+
+        # 4. ?template=license pre-fills license selector and ?name=README.md pre-fills filename
+        st, _, lic_html = self._http("/AchillesOrg/AUPL/new-file/main?template=license", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("license-template-select", lic_html)
+        self.assertIn("LICENSE.dpl", lic_html)
+
+        st, _, rm_html = self._http("/AchillesOrg/AUPL/new-file/main?name=NOTES.md", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn('value="NOTES.md"', rm_html)
+        self.assertIn("/api/markdown/preview", rm_html)
+
+        # 5. Commit a temporary file, then delete it via POST /delete-file/...
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/commit-file/main",
+            method="POST",
+            data=urllib.parse.urlencode({
+                "filepath": "temp_notes.txt",
+                "content": "temporary note\n",
+                "message": "Add temp_notes.txt",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        rpath = repo_disk_path(self.data_dir, "AchillesOrg", "AUPL")
+        self.assertEqual(read_blob(rpath, "main", "temp_notes.txt"), b"temporary note\n")
+
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/delete-file/main/temp_notes.txt",
+            method="POST",
+            data=urllib.parse.urlencode({"message": "Remove temp_notes.txt"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertIsNone(read_blob(rpath, "main", "temp_notes.txt"))
+
+    def test_branches_history_blame_labels_compare_and_inline_pr_comments(self) -> None:
+        self._populate_aupl_via_smart_http()
+        rpath = repo_disk_path(self.data_dir, "AchillesOrg", "AUPL")
+
+        # 1. Create a new branch via POST /branches
+        st, hdrs, _ = self._http(
+            "/AchillesOrg/AUPL/branches",
+            method="POST",
+            data=urllib.parse.urlencode({"name": "feature-dev", "source_ref": "main"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(hdrs.get("Location"), "/AchillesOrg/AUPL/tree/feature-dev")
+
+        # Branch switcher renders both main and feature-dev
+        st, _, tree_html = self._http("/AchillesOrg/AUPL/tree/feature-dev", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("ref-popover", tree_html)
+        self.assertIn("feature-dev", tree_html)
+
+        # Commit a change on feature-dev
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/commit-file/feature-dev",
+            method="POST",
+            data=urllib.parse.urlencode({
+                "filepath": "compiler/auplc.aupl",
+                "content": "fn main() {\n  print(\"hello feature\")\n}\n",
+                "message": "Update auplc on feature-dev",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+
+        # 2. File history & Blame
+        st, _, hist_html = self._http("/AchillesOrg/AUPL/commits/feature-dev/compiler/auplc.aupl")
+        self.assertEqual(st, 200)
+        self.assertIn("Update auplc on feature-dev", hist_html)
+        self.assertIn("compiler/auplc.aupl", hist_html)
+
+        st, _, blame_html = self._http("/AchillesOrg/AUPL/blame/feature-dev/compiler/auplc.aupl")
+        self.assertEqual(st, 200)
+        self.assertIn("blame-table", blame_html)
+        self.assertIn("hello feature", blame_html)
+
+        # 3. PR Compare endpoint (JSON & HTML) + /pulls/new
+        st, _, cmp_json_raw = self._http("/AchillesOrg/AUPL/compare?base=main&head=feature-dev&format=json")
+        self.assertEqual(st, 200)
+        cmp_data = json.loads(cmp_json_raw)
+        self.assertEqual(cmp_data["commit_count"], 1)
+        self.assertEqual(cmp_data["merge_status"], "clean")
+        self.assertIn("hello feature", cmp_data["diff_html"])
+
+        st, _, new_pr_html = self._http("/AchillesOrg/AUPL/pulls/new", headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("pr-compare-diff", new_pr_html)
+
+        # 4. Issue & PR labels + filtering
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/issues",
+            method="POST",
+            data=urllib.parse.urlencode({"title": "Bug in parser", "labels": "bug, parser", "body": "Details"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        st, _, iss_filtered = self._http("/AchillesOrg/AUPL/issues?state=open&label=bug")
+        self.assertEqual(st, 200)
+        self.assertIn("Bug in parser", iss_filtered)
+        st, _, iss_other = self._http("/AchillesOrg/AUPL/issues?state=open&label=nonexistent")
+        self.assertEqual(st, 200)
+        self.assertNotIn("Bug in parser", iss_other)
+
+        # Update issue labels
+        st, _, _ = self._http(
+            "/AchillesOrg/AUPL/issues/1/labels",
+            method="POST",
+            data=urllib.parse.urlencode({"labels": "bug, urgent"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        st, _, iss_det = self._http("/AchillesOrg/AUPL/issues/1", headers=self._auth_header())
+        self.assertIn("urgent", iss_det)
+
+        # 5. Create PR with labels + update PR labels + post inline diff comment
+        st, hdrs, _ = self._http(
+            "/AchillesOrg/AUPL/pulls",
+            method="POST",
+            data=urllib.parse.urlencode({
+                "title": "Feature dev PR",
+                "head_branch": "feature-dev",
+                "base_branch": "main",
+                "labels": "feature",
+                "body": "Adds feature",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        pr_loc = hdrs.get("Location", "")
+        self.assertTrue(pr_loc.startswith("/AchillesOrg/AUPL/pulls/"))
+
+        st, _, _ = self._http(
+            f"{pr_loc}/line-comment",
+            method="POST",
+            data=urllib.parse.urlencode({
+                "filepath": "compiler/auplc.aupl",
+                "line_num": "2",
+                "body": "Nice greeting message!",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+
+        st, _, pr_html = self._http(pr_loc, headers=self._auth_header())
+        self.assertEqual(st, 200)
+        self.assertIn("feature", pr_html)
+        self.assertIn("inline-comment-box", pr_html)
+        self.assertIn("Nice greeting message!", pr_html)
 
 
 class TestAhTUIAndNonTTY(unittest.TestCase):

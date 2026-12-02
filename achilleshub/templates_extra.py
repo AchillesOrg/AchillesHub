@@ -775,6 +775,8 @@ def render_file_editor_page(
     error: str = "",
     prefs: dict[str, Any] | None = None,
     force_md: bool = False,
+    template_mode: str = "",
+    license_templates: dict[str, dict[str, str]] | None = None,
 ) -> str:
     p = normalize_prefs(prefs)
     owner = repo["owner"]
@@ -797,16 +799,51 @@ def render_file_editor_page(
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
     default_msg = f"Create {filepath}" if is_new and filepath else (f"Update {filepath}" if filepath else "Create file")
     templates_json = json.dumps(MD_TEMPLATES)
+    lic_templates_json = json.dumps(license_templates or {})
+
+    lic_selector_html = ""
+    if is_new and license_templates:
+        lic_opts = "".join(
+            f'<option value="{esc(k)}" {"selected" if (template_mode == "license" and k == "dpl-0.6") else ""}>{esc(v["label"])}</option>'
+            for k, v in license_templates.items()
+        )
+        lic_selector_html = f"""
+        <div class="card" style="padding:12px 16px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="font-size:12.5px;color:var(--text-secondary);">Choose a license template to pre-fill filename and text:</div>
+          <select id="license-template-select" onchange="applyLicenseTemplate(this.value)" aria-label="License template" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:5px 10px;color:var(--text);font-size:12.5px;">
+            <option value="">Select license…</option>
+            {lic_opts}
+          </select>
+        </div>
+        """
 
     editor_js = f"""
     <script>
     (function() {{
       const MD_TEMPLATES = {templates_json};
+      const LIC_TEMPLATES = {lic_templates_json};
       const ta = document.getElementById('editor-textarea');
       const preview = document.getElementById('editor-preview');
       const bodyEl = document.getElementById('editor-body');
       const pathInput = document.getElementById('editor-filepath');
+      const mdToolbar = document.getElementById('editor-md-toolbar');
+      const paneSwitcher = document.getElementById('editor-pane-switcher');
+      const msgInput = document.getElementById('editor-commit-msg');
       let timer = null;
+
+      function isMarkdownPath(p) {{
+        const low = (p || '').trim().toLowerCase();
+        return low.endsWith('.md') || low.endsWith('.markdown');
+      }}
+
+      function syncMarkdownChrome() {{
+        const md = isMarkdownPath(pathInput ? pathInput.value : '');
+        if (mdToolbar) mdToolbar.style.display = md ? 'flex' : 'none';
+        if (paneSwitcher) paneSwitcher.style.display = md ? 'inline-flex' : 'none';
+        if (!md && bodyEl && !bodyEl.classList.contains('mode-write')) {{
+          setEditorMode('write');
+        }}
+      }}
 
       window.setEditorMode = function(mode) {{
         bodyEl.classList.remove('mode-write', 'mode-split', 'mode-preview');
@@ -819,7 +856,7 @@ def render_file_editor_page(
 
       function renderPreviewNow() {{
         if (!ta || !preview) return;
-        fetch('/api/render-markdown', {{
+        fetch('/api/markdown/preview', {{
           method: 'POST',
           headers: {{ 'Content-Type': 'application/json' }},
           body: JSON.stringify({{ markdown: ta.value }})
@@ -827,6 +864,16 @@ def render_file_editor_page(
         .then(r => r.json())
         .then(d => {{ if (d && typeof d.html === 'string') preview.innerHTML = d.html; }})
         .catch(() => {{}});
+      }}
+
+      if (pathInput) {{
+        pathInput.addEventListener('input', () => {{
+          const wasHidden = paneSwitcher && paneSwitcher.style.display === 'none';
+          syncMarkdownChrome();
+          if (wasHidden && isMarkdownPath(pathInput.value)) {{
+            setEditorMode('split');
+          }}
+        }});
       }}
 
       if (ta) {{
@@ -884,31 +931,44 @@ def render_file_editor_page(
           if (pathInput && (!pathInput.value.trim() || pathInput.value === 'README.md')) {{
             pathInput.value = key;
           }}
+          syncMarkdownChrome();
           setEditorMode('split');
           ta.dispatchEvent(new Event('input'));
         }}
         sel.value = '';
       }};
+
+      window.applyLicenseTemplate = function(key) {{
+        const tpl = LIC_TEMPLATES[key];
+        if (!tpl) return;
+        if (pathInput) pathInput.value = tpl.filename || 'LICENSE';
+        if (ta) ta.value = tpl.body || '';
+        if (msgInput) msgInput.value = 'Add ' + (tpl.filename || 'LICENSE');
+        syncMarkdownChrome();
+      }};
     }})();
     </script>
     """
 
+    md_display = "flex" if is_md else "none"
+    switcher_display = "inline-flex" if is_md else "none"
     body = f"""
     <div class="page-toolbar">
       <div class="page-title-row">
         {ICON_EDIT}
-        <h1>{"New File / .md Builder" if is_new else f"Editing {esc(filepath)}"}</h1>
+        <h1>{"Add file" if is_new else f"Editing {esc(filepath)}"}</h1>
         <span class="pill" style="font-family:var(--font-mono);">{esc(ref)}</span>
       </div>
       <a class="btn btn-sm" href="{base}">Cancel</a>
     </div>
     {err_html}
+    {lic_selector_html}
     <form method="post" action="{base}/commit-file/{quote(ref, safe='')}">
       <div class="editor-shell">
         <div class="editor-topbar">
           <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:220px;">
             <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-muted);">{esc(name)} /</span>
-            <input id="editor-filepath" type="text" name="filepath" value="{esc(filepath)}" required placeholder="README.md" style="flex:1;max-width:340px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 8px;color:var(--text);font-family:var(--font-mono);font-size:12.5px;">
+            <input id="editor-filepath" type="text" name="filepath" value="{esc(filepath)}" required placeholder="path/to/file.ext" style="flex:1;max-width:340px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 8px;color:var(--text);font-family:var(--font-mono);font-size:12.5px;">
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <select onchange="insertMdTemplate(this)" aria-label="Insert Markdown template" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 8px;color:var(--text);font-size:12px;">
@@ -917,7 +977,7 @@ def render_file_editor_page(
               <option value="CHANGELOG.md">CHANGELOG.md</option>
               <option value="CONTRIBUTING.md">CONTRIBUTING.md</option>
             </select>
-            <div class="pane-switcher" role="group" aria-label="Editor view mode">
+            <div id="editor-pane-switcher" class="pane-switcher" role="group" aria-label="Editor view mode" style="display:{switcher_display};">
               <button type="button" class="pane-btn {'active' if initial_mode == 'write' else ''}" data-mode="write" onclick="setEditorMode('write')">Write</button>
               <button type="button" class="pane-btn {'active' if initial_mode == 'split' else ''}" data-mode="split" onclick="setEditorMode('split')">Split</button>
               <button type="button" class="pane-btn {'active' if initial_mode == 'preview' else ''}" data-mode="preview" onclick="setEditorMode('preview')">Preview</button>
@@ -925,7 +985,7 @@ def render_file_editor_page(
           </div>
         </div>
 
-        <div class="editor-md-toolbar" role="toolbar" aria-label="Markdown formatting">
+        <div id="editor-md-toolbar" class="editor-md-toolbar" role="toolbar" aria-label="Markdown formatting" style="display:{md_display};">
           <button type="button" class="md-tool-btn" title="Heading 1" onclick="mdLinePrefix('# ', 'Heading')">H1</button>
           <button type="button" class="md-tool-btn" title="Heading 2" onclick="mdLinePrefix('## ', 'Subheading')">H2</button>
           <button type="button" class="md-tool-btn" title="Bold" onclick="mdWrap('**', '**', 'bold')"><strong>B</strong></button>
@@ -941,7 +1001,7 @@ def render_file_editor_page(
 
         <div id="editor-body" class="editor-body mode-{initial_mode}">
           <div class="editor-write-pane">
-            <textarea id="editor-textarea" class="editor-textarea" name="content" spellcheck="false" placeholder="Write Markdown or source code...">{esc(content)}</textarea>
+            <textarea id="editor-textarea" class="editor-textarea" name="content" spellcheck="false" placeholder="Write code, Markdown, or license text...">{esc(content)}</textarea>
           </div>
           <div class="editor-preview-pane">
             <div id="editor-preview" class="markdown-body">{initial_preview}</div>
@@ -953,7 +1013,7 @@ def render_file_editor_page(
         <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
           <div class="field" style="flex:1;min-width:240px;margin:0;">
             <label>Commit message</label>
-            <input type="text" name="message" value="{esc(default_msg)}" required placeholder="Update README.md">
+            <input id="editor-commit-msg" type="text" name="message" value="{esc(default_msg)}" required placeholder="Update README.md">
           </div>
           <button class="btn btn-primary" type="submit">Commit changes to {esc(ref)}</button>
         </div>
@@ -961,7 +1021,7 @@ def render_file_editor_page(
     </form>
     {editor_js}
     """
-    return render_page(f"Edit {filepath or 'New File'} · {owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
+    return render_page(f"Edit {filepath or 'Add file'} · {owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_profile_settings_page(

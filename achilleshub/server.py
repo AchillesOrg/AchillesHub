@@ -32,12 +32,15 @@ from .auth import (
 from .db import Database, current_month_str
 from .git_ops import (
     archive_repo,
+    blame_file,
     collect_commit_dates,
     commit_file_to_bare_repo,
     compare_branches,
     compute_repo_languages,
     create_bare_repo,
+    create_branch_in_bare_repo,
     delete_bare_repo,
+    delete_file_from_bare_repo,
     find_dpl_license,
     find_readme,
     fork_bare_repo,
@@ -77,15 +80,20 @@ from .github_sync import (
 from .languages import ACHILLES_LANG_NAMES, detect_language, explain_achilles_code, highlight_code
 from .markdown_render import render_markdown
 from .templates import (
+    CSS,
+    JS,
     normalize_prefs,
+    render_blame_view,
     render_blob_view,
     render_commit_detail,
     render_commits_list,
+    render_diff_html,
     render_home,
     render_import_page,
     render_issue_detail,
     render_issues_list,
     render_login_page,
+    render_new_pr_page,
     render_new_repo_page,
     render_owner_profile,
     render_page,
@@ -342,7 +350,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             and int(status) == 200
             and len(data) >= 512
             and "gzip" in accept_enc
-            and (ctype_lower.startswith("text/") or ctype_lower.startswith("application/json"))
+            and (
+                ctype_lower.startswith("text/")
+                or ctype_lower.startswith("application/json")
+                or ctype_lower.startswith("application/javascript")
+            )
         ):
             data = gzip.compress(data, compresslevel=5)
             headers_out.append(("Content-Encoding", "gzip"))
@@ -390,6 +402,17 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             return True
         return user is not None
 
+    def _can_write_repo(self, repo: dict[str, Any], user: dict[str, Any] | None) -> bool:
+        if not user:
+            return False
+        if user.get("is_admin"):
+            return True
+        if user["username"].lower() == repo["owner"].lower():
+            return True
+        if self.db.get_org(repo["owner"]) is not None:
+            return True
+        return False
+
     def _get_prefs(self) -> dict[str, Any]:
         cookie_header = self.headers.get("Cookie")
         if not cookie_header:
@@ -436,6 +459,24 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         m_git = GIT_HTTP_RE.match(path)
         if m_git:
             self._handle_git_smart_http(m_git, parsed.query)
+            return
+
+        # 1b. Static cached assets
+        if path == "/static/app.css":
+            self._send_bytes(
+                200,
+                CSS.encode("utf-8"),
+                "text/css; charset=utf-8",
+                extra_headers=[("Cache-Control", "public, max-age=31536000, immutable")],
+            )
+            return
+        if path == "/static/app.js":
+            self._send_bytes(
+                200,
+                JS.encode("utf-8"),
+                "application/javascript; charset=utf-8",
+                extra_headers=[("Cache-Control", "public, max-age=31536000, immutable")],
+            )
             return
 
         # 2. JSON API
@@ -1474,7 +1515,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if path == "/api/render-markdown":
+        if path in ("/api/render-markdown", "/api/markdown/preview"):
             raw_body = self._read_body().decode("utf-8", errors="replace")
             md_text = ""
             try:
@@ -2560,6 +2601,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     star_count=star_count,
                     is_starred=is_starred,
                     prefs=prefs,
+                    can_write=self._can_write_repo(repo, user),
                 )
             )
             return
@@ -2636,13 +2678,36 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if section == "new-file":
             ref = rest[1] if len(rest) >= 2 else default_ref
             force_md = (qs.get("md") or [""])[0] == "1"
-            default_path = "README.md" if force_md else ""
+            template_mode = (qs.get("template") or [""])[0].strip().lower()
+            req_name = (qs.get("name") or [""])[0].strip()
+            default_path = req_name or ("README.md" if force_md else "")
+            initial_content = ""
+            lic_templates: dict[str, dict[str, str]] | None = None
+            if template_mode == "license":
+                lic_choices = [
+                    ("dpl-0.6", "Daniel Public License (DPL v0.6)"),
+                    ("mit", "MIT License"),
+                    ("apache-2.0", "Apache License 2.0"),
+                    ("gpl-3.0", "GNU GPL v3.0"),
+                    ("unlicense", "The Unlicense"),
+                    ("custom", "Custom license"),
+                ]
+                lic_templates = {}
+                for k, lbl in lic_choices:
+                    if k == "custom":
+                        lic_templates[k] = {"label": lbl, "filename": "LICENSE", "body": ""}
+                    else:
+                        fn, txt = self._build_initial_license(k, repo["owner"], "")
+                        lic_templates[k] = {"label": lbl, "filename": fn, "body": txt}
+                if not default_path:
+                    default_path = lic_templates["dpl-0.6"]["filename"]
+                    initial_content = lic_templates["dpl-0.6"]["body"]
             self._send_html(
                 render_file_editor_page(
                     repo,
                     ref,
                     default_path,
-                    "",
+                    initial_content,
                     is_new=True,
                     issue_count=issue_count,
                     pr_count=pr_count,
@@ -2650,8 +2715,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     star_count=star_count,
                     is_starred=is_starred,
                     user=user,
+                    error=(qs.get("error") or [""])[0],
                     prefs=prefs,
-                    force_md=force_md,
+                    force_md=force_md or default_path.lower().endswith((".md", ".markdown")),
+                    template_mode=template_mode,
+                    license_templates=lic_templates,
                 )
             )
             return
@@ -2717,6 +2785,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     star_count=star_count,
                     is_starred=is_starred,
                     prefs=prefs,
+                    can_write=self._can_write_repo(repo, user),
                 )
             )
             return
@@ -2755,6 +2824,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     star_count=star_count,
                     is_starred=is_starred,
                     prefs=prefs,
+                    can_write=self._can_write_repo(repo, user),
                 )
             )
             return
@@ -2772,10 +2842,55 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._send_bytes(200, raw, final_ctype, extra)
             return
 
+        if section == "blame" and len(rest) >= 3:
+            ref = rest[1]
+            filepath = "/".join(rest[2:])
+            rows = blame_file(rpath, ref, filepath)
+            if rows is None:
+                self._send_404(f"Blame not available for '{filepath}' at '{ref}'.")
+                return
+            lang = detect_language(filepath, "\n".join(r["code"] for r in rows).encode("utf-8"))
+            hl_lines: list[str] | None = None
+            if rows:
+                full_text = "\n".join(r["code"] for r in rows)
+                hl_table = highlight_code(full_text, lang)
+                hl_lines = re.findall(r'<td class="code-line">(.*?)</td>', hl_table, flags=re.S)
+                if len(hl_lines) != len(rows):
+                    hl_lines = None
+            self._send_html(
+                render_blame_view(
+                    repo=repo,
+                    ref=ref,
+                    filepath=filepath,
+                    blame_rows=rows,
+                    highlighted_lines=hl_lines,
+                    issue_count=issue_count,
+                    pr_count=pr_count,
+                    user=user,
+                    tag_count=tag_count,
+                    star_count=star_count,
+                    is_starred=is_starred,
+                    prefs=prefs,
+                )
+            )
+            return
+
         if section == "commits":
             ref = rest[1] if len(rest) >= 2 else default_ref
-            commits = [] if empty else list_commits(rpath, ref, limit=50)
-            self._send_html(render_commits_list(repo, ref, commits, issue_count, pr_count, user))
+            filepath = "/".join(rest[2:]) if len(rest) >= 3 else (qs.get("path") or [""])[0].strip()
+            commits = [] if empty else list_commits(rpath, ref, limit=50, filepath=filepath)
+            self._send_html(
+                render_commits_list(
+                    repo,
+                    ref,
+                    commits,
+                    issue_count,
+                    pr_count,
+                    user,
+                    filepath=filepath,
+                    prefs=prefs,
+                )
+            )
             return
 
         if section == "commit" and len(rest) >= 2:
@@ -2787,11 +2902,70 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._send_html(render_commit_detail(repo, detail, default_ref, issue_count, pr_count, user))
             return
 
+        if section == "compare":
+            base_ref = (qs.get("base") or [default_ref])[0].strip() or default_ref
+            head_ref = (qs.get("head") or [default_ref])[0].strip() or default_ref
+            comp = compare_branches(rpath, base_ref, head_ref)
+            diff_html = render_diff_html(comp.get("diff", ""))
+            want_json = (qs.get("format") or [""])[0].lower() == "json" or "application/json" in (self.headers.get("Accept") or "").lower()
+            if want_json:
+                self._send_json(
+                    {
+                        "base": base_ref,
+                        "head": head_ref,
+                        "commit_count": len(comp.get("commits", [])),
+                        "commits": comp.get("commits", []),
+                        "mergeable": comp.get("mergeable"),
+                        "merge_status": comp.get("merge_status", "unknown"),
+                        "diff_html": diff_html,
+                    }
+                )
+                return
+            st = comp.get("merge_status", "unknown")
+            st_html = (
+                '<span class="compare-status-clean">✓ Able to merge cleanly</span>'
+                if st == "clean"
+                else ('<span class="compare-status-conflict">✕ Merge conflict detected</span>' if st == "conflict" else "")
+            )
+            body = (
+                f'<div class="page-toolbar"><div class="page-title-row">'
+                f'<h1>Compare <code>{base_ref}</code> ... <code>{head_ref}</code></h1>'
+                f'<span class="count-badge">{len(comp.get("commits", []))} commit(s)</span> {st_html}'
+                f'</div></div><div class="card">{diff_html}</div>'
+            )
+            self._send_html(render_page(f"Compare {base_ref}...{head_ref}", body, user=user, prefs=prefs))
+            return
+
         if section == "issues":
             if len(rest) == 1:
                 state_filter = (qs.get("state") or ["open"])[0]
-                issues = self.db.list_issues(repo["id"], state=None if state_filter == "all" else state_filter)
-                self._send_html(render_issues_list(repo, issues, state_filter, default_ref, issue_count, pr_count, user))
+                label_filter = (qs.get("label") or [""])[0].strip()
+                all_repo_issues = self.db.list_issues(repo["id"], state=None)
+                all_labels = sorted({
+                    lbl.strip()
+                    for item in all_repo_issues
+                    for lbl in (item.get("labels") or "").split(",")
+                    if lbl.strip()
+                }, key=str.lower)
+                issues = self.db.list_issues(
+                    repo["id"],
+                    state=None if state_filter == "all" else state_filter,
+                    label=label_filter,
+                )
+                self._send_html(
+                    render_issues_list(
+                        repo,
+                        issues,
+                        state_filter,
+                        default_ref,
+                        issue_count,
+                        pr_count,
+                        user,
+                        label_filter=label_filter,
+                        all_labels=all_labels,
+                        prefs=prefs,
+                    )
+                )
                 return
             if len(rest) == 2 and rest[1].isdigit():
                 issue = self.db.get_issue(repo["id"], int(rest[1]))
@@ -2799,13 +2973,56 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     self._send_404("Issue not found.")
                     return
                 comments = self.db.list_issue_comments(issue["id"])
-                self._send_html(render_issue_detail(repo, issue, comments, default_ref, issue_count, pr_count, user))
+                self._send_html(
+                    render_issue_detail(repo, issue, comments, default_ref, issue_count, pr_count, user, prefs=prefs)
+                )
                 return
 
         if section == "pulls":
             if len(rest) == 1:
-                prs = self.db.list_prs(repo["id"])
-                self._send_html(render_prs_list(repo, prs, branches, default_ref, issue_count, pr_count, user))
+                label_filter = (qs.get("label") or [""])[0].strip()
+                all_repo_prs = self.db.list_prs(repo["id"])
+                all_labels = sorted({
+                    lbl.strip()
+                    for item in all_repo_prs
+                    for lbl in (item.get("labels") or "").split(",")
+                    if lbl.strip()
+                }, key=str.lower)
+                prs = self.db.list_prs(repo["id"], label=label_filter)
+                self._send_html(
+                    render_prs_list(
+                        repo,
+                        prs,
+                        branches,
+                        default_ref,
+                        issue_count,
+                        pr_count,
+                        user,
+                        label_filter=label_filter,
+                        all_labels=all_labels,
+                        prefs=prefs,
+                    )
+                )
+                return
+            if len(rest) == 2 and rest[1] == "new":
+                if not user:
+                    self._redirect("/login")
+                    return
+                base_br = (qs.get("base") or [default_ref])[0].strip()
+                head_br = (qs.get("head") or [""])[0].strip()
+                self._send_html(
+                    render_new_pr_page(
+                        repo,
+                        branches,
+                        default_ref,
+                        issue_count,
+                        pr_count,
+                        user,
+                        base_branch=base_br,
+                        head_branch=head_br,
+                        prefs=prefs,
+                    )
+                )
                 return
             if len(rest) == 2 and rest[1].isdigit():
                 pr = self.db.get_pr(repo["id"], int(rest[1]))
@@ -2813,8 +3030,22 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     self._send_404("Pull request not found.")
                     return
                 comp = compare_branches(rpath, pr["base_branch"], pr["head_branch"])
+                line_comments = self.db.list_pr_line_comments(pr["id"])
                 flash = (qs.get("flash") or [""])[0]
-                self._send_html(render_pr_detail(repo, pr, comp, default_ref, issue_count, pr_count, user, flash=flash))
+                self._send_html(
+                    render_pr_detail(
+                        repo,
+                        pr,
+                        comp,
+                        default_ref,
+                        issue_count,
+                        pr_count,
+                        user,
+                        flash=flash,
+                        line_comments=line_comments,
+                        prefs=prefs,
+                    )
+                )
                 return
 
         self._send_404()
@@ -2905,6 +3136,53 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._redirect("/")
             return
 
+        if rest == ["branches"]:
+            if not self._can_write_repo(repo, user):
+                self._send_bytes(403, b"Forbidden", "text/plain")
+                return
+            new_branch = form.get("name", "").strip()
+            source_ref = form.get("source_ref", repo["default_branch"]).strip() or repo["default_branch"]
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            ok, res_msg = create_branch_in_bare_repo(rpath, new_branch, source_ref)
+            if not ok:
+                self._redirect(f"{base}/tree/{quote(source_ref, safe='')}?error=" + quote(res_msg[:240]))
+                return
+            self._redirect(f"{base}/tree/{quote(new_branch, safe='')}")
+            return
+
+        if rest == ["about"]:
+            if not self._can_write_repo(repo, user):
+                self._send_bytes(403, b"Forbidden", "text/plain")
+                return
+            desc = form.get("description", "").strip()
+            self.db.update_repo(repo["id"], description=desc)
+            self._redirect(base)
+            return
+
+        if len(rest) >= 3 and rest[0] == "delete-file":
+            if not self._can_write_repo(repo, user):
+                self._send_bytes(403, b"Forbidden", "text/plain")
+                return
+            ref = rest[1]
+            filepath = "/".join(rest[2:])
+            message = form.get("message", "").strip()
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            ok, res_msg = delete_file_from_bare_repo(
+                rpath,
+                ref,
+                filepath,
+                message or f"Delete {filepath}",
+                author_name=user["username"],
+                author_email=user["email"] or f"{user['username']}@achilleshub.local",
+            )
+            if not ok:
+                self._redirect(f"{base}/blob/{quote(ref, safe='')}/{quote(filepath, safe='/')}?error=" + quote(res_msg[:240]))
+                return
+            latest_repo = self.db.get_repo(repo["owner"], repo["name"]) or repo
+            self.app.trigger_bidirectional_push_async(latest_repo)
+            self._redirect(f"{base}/tree/{quote(ref, safe='')}")
+            return
+
         if len(rest) == 2 and rest[0] == "commit-file":
             ref = rest[1]
             filepath = form.get("filepath", "").strip()
@@ -2959,16 +3237,51 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             self._redirect(f"{base}/issues/{rest[1]}")
             return
 
+        if len(rest) == 3 and rest[0] == "issues" and rest[1].isdigit() and rest[2] == "labels":
+            issue = self.db.get_issue(repo["id"], int(rest[1]))
+            if issue:
+                self.db.set_issue_labels(issue["id"], form.get("labels", ""))
+            self._redirect(f"{base}/issues/{rest[1]}")
+            return
+
         if rest == ["pulls"]:
             title = form.get("title", "").strip()
             body = form.get("body", "").strip()
             head = form.get("head_branch", "").strip()
             base_br = form.get("base_branch", repo["default_branch"]).strip()
+            labels = form.get("labels", "").strip()
             if title and head and base_br:
-                pr = self.db.create_pr(repo["id"], title, body, head, base_br, user["username"])
+                pr = self.db.create_pr(repo["id"], title, body, head, base_br, user["username"], labels=labels)
                 self._redirect(f"{base}/pulls/{pr['number']}")
                 return
             self._redirect(f"{base}/pulls")
+            return
+
+        if len(rest) == 3 and rest[0] == "pulls" and rest[1].isdigit() and rest[2] == "labels":
+            pr = self.db.get_pr(repo["id"], int(rest[1]))
+            if pr:
+                self.db.set_pr_labels(pr["id"], form.get("labels", ""))
+            self._redirect(f"{base}/pulls/{rest[1]}")
+            return
+
+        if len(rest) == 3 and rest[0] == "pulls" and rest[1].isdigit() and rest[2] == "line-comment":
+            pr = self.db.get_pr(repo["id"], int(rest[1]))
+            filepath = form.get("filepath", "").strip()
+            body_txt = form.get("body", "").strip()
+            try:
+                line_num = int(form.get("line_num", "0"))
+            except ValueError:
+                line_num = 0
+            if pr and filepath and line_num > 0 and body_txt:
+                self.db.add_pr_line_comment(
+                    pr["id"],
+                    user.get("id"),
+                    user["username"],
+                    filepath,
+                    line_num,
+                    body_txt,
+                )
+            self._redirect(f"{base}/pulls/{rest[1]}")
             return
 
         if len(rest) == 3 and rest[0] == "pulls" and rest[1].isdigit() and rest[2] == "merge":

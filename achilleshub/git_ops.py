@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
 
@@ -269,9 +270,12 @@ def read_blob(repo_path: str, ref: str, filepath: str) -> bytes | None:
     return proc.stdout
 
 
-def list_commits(repo_path: str, ref: str, limit: int = 30) -> list[dict[str, Any]]:
+def list_commits(repo_path: str, ref: str, limit: int = 30, filepath: str = "") -> list[dict[str, Any]]:
     fmt = "%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s"
-    proc = _run_git(repo_path, ["log", f"-n{limit}", f"--format={fmt}", ref])
+    args = ["log", f"-n{limit}", f"--format={fmt}", ref]
+    if filepath and filepath.strip():
+        args.extend(["--", filepath.strip().lstrip("/")])
+    proc = _run_git(repo_path, args)
     if proc.returncode != 0:
         return []
     commits: list[dict[str, Any]] = []
@@ -385,7 +389,30 @@ def compare_branches(repo_path: str, base_ref: str, head_ref: str) -> dict[str, 
                 )
     diff_proc = _run_git(repo_path, ["diff", f"{base_ref}...{head_ref}"])
     diff_text = diff_proc.stdout.decode("utf-8", errors="replace") if diff_proc.returncode == 0 else ""
-    return {"commits": commits, "diff": diff_text}
+
+    mergeable: bool | None = None
+    merge_status = "unknown"
+    if base_ref == head_ref:
+        mergeable = True
+        merge_status = "clean"
+    else:
+        base_sha = resolve_ref(repo_path, base_ref)
+        head_sha = resolve_ref(repo_path, head_ref)
+        if base_sha and head_sha:
+            mt = _run_git(repo_path, ["merge-tree", "--write-tree", base_sha, head_sha])
+            if mt.returncode == 0:
+                mergeable = True
+                merge_status = "clean"
+            elif mt.returncode == 1:
+                mergeable = False
+                merge_status = "conflict"
+
+    return {
+        "commits": commits,
+        "diff": diff_text,
+        "mergeable": mergeable,
+        "merge_status": merge_status,
+    }
 
 
 def merge_pr_branches(
@@ -816,3 +843,176 @@ def commit_file_to_bare_repo(
             set_default_branch(repo_path, branch)
 
     return True, commit_sha
+
+
+def delete_file_from_bare_repo(
+    repo_path: str,
+    branch: str,
+    filepath: str,
+    message: str,
+    author_name: str,
+    author_email: str,
+) -> tuple[bool, str]:
+    """Delete a file directly inside a bare repository using Git plumbing."""
+    if not os.path.isdir(repo_path):
+        return False, "Repository does not exist on disk."
+    try:
+        clean_path = sanitize_repo_filepath(filepath)
+    except ValueError as exc:
+        return False, str(exc)
+
+    branch = branch.strip() or "main"
+    commit_msg = message.strip() or f"Delete {clean_path}"
+
+    parent_proc = _run_git(repo_path, ["rev-parse", "--verify", f"refs/heads/{branch}"])
+    if parent_proc.returncode != 0:
+        return False, f"Branch '{branch}' does not exist."
+    parent_sha = parent_proc.stdout.decode("utf-8", errors="replace").strip()
+
+    if read_blob(repo_path, parent_sha, clean_path) is None:
+        return False, f"File '{clean_path}' not found on branch '{branch}'."
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "GIT_AUTHOR_NAME": author_name or "AchillesHub",
+            "GIT_AUTHOR_EMAIL": author_email or "noreply@achilleshub.local",
+            "GIT_COMMITTER_NAME": author_name or "AchillesHub",
+            "GIT_COMMITTER_EMAIL": author_email or "noreply@achilleshub.local",
+        }
+    )
+
+    with tempfile.TemporaryDirectory(prefix="achilleshub-del-") as tmp:
+        idx_file = os.path.join(tmp, "index")
+        env["GIT_INDEX_FILE"] = idx_file
+
+        rt = subprocess.run(
+            ["git", "--git-dir", repo_path, "read-tree", parent_sha],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if rt.returncode != 0:
+            return False, f"read-tree failed: {rt.stderr.strip()}"
+
+        ui = subprocess.run(
+            ["git", "--git-dir", repo_path, "update-index", "--index-info"],
+            input=f"0 0000000000000000000000000000000000000000\t{clean_path}\n",
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if ui.returncode != 0:
+            return False, f"update-index failed: {ui.stderr.strip()}"
+
+        wt = subprocess.run(
+            ["git", "--git-dir", repo_path, "write-tree"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if wt.returncode != 0:
+            return False, f"write-tree failed: {wt.stderr.strip()}"
+        tree_sha = wt.stdout.strip()
+
+        ct = subprocess.run(
+            ["git", "--git-dir", repo_path, "commit-tree", tree_sha, "-p", parent_sha, "-m", commit_msg],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if ct.returncode != 0:
+            return False, f"commit-tree failed: {ct.stderr.strip()}"
+        commit_sha = ct.stdout.strip()
+
+        ur = subprocess.run(
+            ["git", "--git-dir", repo_path, "update-ref", f"refs/heads/{branch}", commit_sha, parent_sha],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        if ur.returncode != 0:
+            return False, f"update-ref failed: {ur.stderr.strip()}"
+
+    return True, commit_sha
+
+
+def create_branch_in_bare_repo(
+    repo_path: str,
+    new_branch: str,
+    source_ref: str,
+) -> tuple[bool, str]:
+    """Create a new branch pointing at source_ref inside a bare repository."""
+    if not os.path.isdir(repo_path):
+        return False, "Repository does not exist on disk."
+    branch = new_branch.strip()
+    if not branch or any(ch.isspace() for ch in branch):
+        return False, "Invalid branch name."
+    chk = _run_git(repo_path, ["check-ref-format", "--branch", branch])
+    if chk.returncode != 0:
+        return False, f"Invalid branch name: {branch!r}"
+    existing = _run_git(repo_path, ["rev-parse", "--verify", f"refs/heads/{branch}"])
+    if existing.returncode == 0:
+        return False, f"Branch '{branch}' already exists."
+    sha = resolve_ref(repo_path, source_ref)
+    if not sha:
+        return False, f"Source ref '{source_ref}' not found."
+    ur = _run_git(repo_path, ["update-ref", f"refs/heads/{branch}", sha])
+    if ur.returncode != 0:
+        return False, f"Failed to create branch: {ur.stderr.decode('utf-8', errors='replace').strip()}"
+    return True, sha
+
+
+def blame_file(repo_path: str, ref: str, filepath: str) -> list[dict[str, Any]] | None:
+    """Run git blame --porcelain on a file at ref and return per-line annotations."""
+    clean_path = filepath.strip().lstrip("/")
+    if not clean_path or not os.path.isdir(repo_path):
+        return None
+    proc = _run_git(repo_path, ["blame", "--porcelain", ref, "--", clean_path])
+    if proc.returncode != 0:
+        return None
+    raw = proc.stdout.decode("utf-8", errors="replace")
+    meta_cache: dict[str, dict[str, Any]] = {}
+    rows: list[dict[str, Any]] = []
+    cur_sha = ""
+    cur_line = 0
+    for line in raw.splitlines():
+        if line.startswith("\t"):
+            info = meta_cache.get(cur_sha, {})
+            ts = info.get("author_time", 0)
+            date_str = ""
+            if ts:
+                try:
+                    date_str = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+                except Exception:
+                    date_str = ""
+            rows.append(
+                {
+                    "sha": cur_sha,
+                    "short_sha": cur_sha[:7],
+                    "author": info.get("author", ""),
+                    "date": date_str,
+                    "summary": info.get("summary", ""),
+                    "line_num": cur_line,
+                    "code": line[1:],
+                }
+            )
+            continue
+        parts = line.split(" ")
+        if len(parts) >= 3 and len(parts[0]) == 40 and all(c in "0123456789abcdef" for c in parts[0]):
+            cur_sha = parts[0]
+            try:
+                cur_line = int(parts[2])
+            except ValueError:
+                cur_line = len(rows) + 1
+            if cur_sha not in meta_cache:
+                meta_cache[cur_sha] = {}
+            continue
+        if cur_sha:
+            if line.startswith("author "):
+                meta_cache[cur_sha]["author"] = line[len("author "):]
+            elif line.startswith("author-time "):
+                meta_cache[cur_sha]["author_time"] = line[len("author-time "):]
+            elif line.startswith("summary "):
+                meta_cache[cur_sha]["summary"] = line[len("summary "):]
+    return rows

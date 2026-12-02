@@ -138,8 +138,20 @@ CREATE TABLE IF NOT EXISTS pull_requests (
     base_branch TEXT NOT NULL DEFAULT 'main',
     state TEXT NOT NULL DEFAULT 'open',
     author TEXT NOT NULL,
+    labels TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     UNIQUE(repo_id, number)
+);
+
+CREATE TABLE IF NOT EXISTS pr_line_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pr_id INTEGER NOT NULL REFERENCES pull_requests(id) ON DELETE CASCADE,
+    author_id INTEGER,
+    author TEXT NOT NULL DEFAULT '',
+    filepath TEXT NOT NULL,
+    line_num INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS org_follows (
@@ -231,6 +243,16 @@ class Database:
                         ("forked_from", "TEXT NOT NULL DEFAULT ''"),
                         ("fork_count", "INTEGER NOT NULL DEFAULT 0"),
                     ],
+                )
+                self._ensure_columns(
+                    conn,
+                    "issues",
+                    [("labels", "TEXT NOT NULL DEFAULT ''")],
+                )
+                self._ensure_columns(
+                    conn,
+                    "pull_requests",
+                    [("labels", "TEXT NOT NULL DEFAULT ''")],
                 )
 
                 now = utcnow_iso()
@@ -1101,13 +1123,21 @@ class Database:
             finally:
                 conn.close()
 
-    def list_issues(self, repo_id: int, state: str | None = None) -> list[dict[str, Any]]:
+    def list_issues(self, repo_id: int, state: str | None = None, label: str = "") -> list[dict[str, Any]]:
         if state in ("open", "closed"):
-            return self._fetchall(
+            rows = self._fetchall(
                 "SELECT * FROM issues WHERE repo_id = ? AND state = ? ORDER BY number DESC",
                 (repo_id, state),
             )
-        return self._fetchall("SELECT * FROM issues WHERE repo_id = ? ORDER BY number DESC", (repo_id,))
+        else:
+            rows = self._fetchall("SELECT * FROM issues WHERE repo_id = ? ORDER BY number DESC", (repo_id,))
+        lbl = label.strip().lower()
+        if lbl:
+            rows = [
+                r for r in rows
+                if lbl in {x.strip().lower() for x in (r.get("labels") or "").split(",") if x.strip()}
+            ]
+        return rows
 
     def get_issue(self, repo_id: int, number: int) -> dict[str, Any] | None:
         return self._fetchone("SELECT * FROM issues WHERE repo_id = ? AND number = ?", (repo_id, number))
@@ -1117,6 +1147,16 @@ class Database:
             conn = self._connect()
             try:
                 conn.execute("UPDATE issues SET state = ? WHERE id = ?", (state, issue_id))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def set_issue_labels(self, issue_id: int, labels: str) -> None:
+        clean = ", ".join(dict.fromkeys(x.strip() for x in labels.split(",") if x.strip()))
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("UPDATE issues SET labels = ? WHERE id = ?", (clean, issue_id))
                 conn.commit()
             finally:
                 conn.close()
@@ -1149,8 +1189,10 @@ class Database:
         head_branch: str,
         base_branch: str,
         author: str,
+        labels: str = "",
     ) -> dict[str, Any]:
         now = utcnow_iso()
+        clean_labels = ", ".join(dict.fromkeys(x.strip() for x in labels.split(",") if x.strip()))
         with self._lock:
             conn = self._connect()
             try:
@@ -1161,10 +1203,10 @@ class Database:
                 number = int(row["n"])
                 cur = conn.execute(
                     """
-                    INSERT INTO pull_requests (repo_id, number, title, body, head_branch, base_branch, state, author, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)
+                    INSERT INTO pull_requests (repo_id, number, title, body, head_branch, base_branch, state, author, labels, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)
                     """,
-                    (repo_id, number, title, body, head_branch, base_branch, author, now),
+                    (repo_id, number, title, body, head_branch, base_branch, author, clean_labels, now),
                 )
                 conn.commit()
                 created = conn.execute("SELECT * FROM pull_requests WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -1172,13 +1214,21 @@ class Database:
             finally:
                 conn.close()
 
-    def list_prs(self, repo_id: int, state: str | None = None) -> list[dict[str, Any]]:
+    def list_prs(self, repo_id: int, state: str | None = None, label: str = "") -> list[dict[str, Any]]:
         if state in ("open", "closed", "merged"):
-            return self._fetchall(
+            rows = self._fetchall(
                 "SELECT * FROM pull_requests WHERE repo_id = ? AND state = ? ORDER BY number DESC",
                 (repo_id, state),
             )
-        return self._fetchall("SELECT * FROM pull_requests WHERE repo_id = ? ORDER BY number DESC", (repo_id,))
+        else:
+            rows = self._fetchall("SELECT * FROM pull_requests WHERE repo_id = ? ORDER BY number DESC", (repo_id,))
+        lbl = label.strip().lower()
+        if lbl:
+            rows = [
+                r for r in rows
+                if lbl in {x.strip().lower() for x in (r.get("labels") or "").split(",") if x.strip()}
+            ]
+        return rows
 
     def get_pr(self, repo_id: int, number: int) -> dict[str, Any] | None:
         return self._fetchone("SELECT * FROM pull_requests WHERE repo_id = ? AND number = ?", (repo_id, number))
@@ -1191,3 +1241,45 @@ class Database:
                 conn.commit()
             finally:
                 conn.close()
+
+    def set_pr_labels(self, pr_id: int, labels: str) -> None:
+        clean = ", ".join(dict.fromkeys(x.strip() for x in labels.split(",") if x.strip()))
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("UPDATE pull_requests SET labels = ? WHERE id = ?", (clean, pr_id))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def add_pr_line_comment(
+        self,
+        pr_id: int,
+        author_id: int | None,
+        author: str,
+        filepath: str,
+        line_num: int,
+        body: str,
+    ) -> dict[str, Any]:
+        now = utcnow_iso()
+        with self._lock:
+            conn = self._connect()
+            try:
+                cur = conn.execute(
+                    """
+                    INSERT INTO pr_line_comments (pr_id, author_id, author, filepath, line_num, body, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (pr_id, author_id, author, filepath, int(line_num), body, now),
+                )
+                conn.commit()
+                row = conn.execute("SELECT * FROM pr_line_comments WHERE id = ?", (cur.lastrowid,)).fetchone()
+                return dict(row)
+            finally:
+                conn.close()
+
+    def list_pr_line_comments(self, pr_id: int) -> list[dict[str, Any]]:
+        return self._fetchall(
+            "SELECT * FROM pr_line_comments WHERE pr_id = ? ORDER BY filepath ASC, line_num ASC, id ASC",
+            (pr_id,),
+        )

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import html
+from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -298,2271 +301,10 @@ def normalize_prefs(raw: dict[str, Any] | None = None) -> dict[str, Any]:
         prefs["readme_mode"] = rm
     return prefs
 
-CSS = """
-:root {
-  --bg: #09090b;
-  --surface: #111113;
-  --elevated: #18181b;
-  --hover-bg: #222226;
-  --border: #27272a;
-  --border-strong: #3f3f46;
-  --text: #fafafa;
-  --text-strong: #ffffff;
-  --text-code: #e4e4e7;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --btn-primary-bg: #fafafa;
-  --btn-primary-text: #09090b;
-  --btn-primary-hover: #e4e4e7;
-  --danger: #ef4444;
-  --danger-text: #fca5a5;
-  --danger-soft: rgba(239, 68, 68, 0.12);
-  --green: #22c55e;
-  --green-text: #86efac;
-  --green-soft: rgba(34, 197, 94, 0.12);
-  --amber: #eab308;
-  --amber-text: #fde047;
-  --amber-soft: rgba(234, 179, 8, 0.12);
-  --purple: #a855f7;
-  --purple-text: #d8b4fe;
-  --purple-soft: rgba(168, 85, 247, 0.12);
-  --tok-kw: #f472b6;
-  --tok-str: #86efac;
-  --tok-num: #93c5fd;
-  --tok-com: #71717a;
-  --tok-fn: #c4b5fd;
-  --tok-type: #fdba74;
-  --diff-add-text: #bbf7d0;
-  --diff-del-text: #fecaca;
-  --code-font-size: 13px;
-  --tab-size: 4;
-  --radius: 6px;
-  --radius-sm: 4px;
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
-}
-
-:root[data-theme="light"] {
-  --bg: #ffffff;
-  --surface: #fafafa;
-  --elevated: #f4f4f5;
-  --hover-bg: #e4e4e7;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --text: #09090b;
-  --text-strong: #000000;
-  --text-code: #18181b;
-  --text-secondary: #52525b;
-  --text-muted: #71717a;
-  --btn-primary-bg: #18181b;
-  --btn-primary-text: #fafafa;
-  --btn-primary-hover: #27272a;
-  --danger: #dc2626;
-  --danger-text: #b91c1c;
-  --danger-soft: rgba(220, 38, 38, 0.08);
-  --green: #16a34a;
-  --green-text: #15803d;
-  --green-soft: rgba(22, 163, 74, 0.1);
-  --amber: #ca8a04;
-  --amber-text: #a16207;
-  --amber-soft: rgba(202, 138, 4, 0.1);
-  --purple: #9333ea;
-  --purple-text: #7e22ce;
-  --purple-soft: rgba(147, 51, 234, 0.1);
-  --tok-kw: #be185d;
-  --tok-str: #15803d;
-  --tok-num: #1d4ed8;
-  --tok-com: #71717a;
-  --tok-fn: #6d28d9;
-  --tok-type: #c2410c;
-  --diff-add-text: #14532d;
-  --diff-del-text: #7f1d1d;
-}
-
-@media (prefers-color-scheme: light) {
-  :root[data-theme="system"] {
-    --bg: #ffffff;
-    --surface: #fafafa;
-    --elevated: #f4f4f5;
-    --hover-bg: #e4e4e7;
-    --border: #e4e4e7;
-    --border-strong: #d4d4d8;
-    --text: #09090b;
-    --text-strong: #000000;
-    --text-code: #18181b;
-    --text-secondary: #52525b;
-    --text-muted: #71717a;
-    --btn-primary-bg: #18181b;
-    --btn-primary-text: #fafafa;
-    --btn-primary-hover: #27272a;
-    --danger: #dc2626;
-    --danger-text: #b91c1c;
-    --danger-soft: rgba(220, 38, 38, 0.08);
-    --green: #16a34a;
-    --green-text: #15803d;
-    --green-soft: rgba(22, 163, 74, 0.1);
-    --amber: #ca8a04;
-    --amber-text: #a16207;
-    --amber-soft: rgba(202, 138, 4, 0.1);
-    --purple: #9333ea;
-    --purple-text: #7e22ce;
-    --purple-soft: rgba(147, 51, 234, 0.1);
-    --tok-kw: #be185d;
-    --tok-str: #15803d;
-    --tok-num: #1d4ed8;
-    --tok-com: #71717a;
-    --tok-fn: #6d28d9;
-    --tok-type: #c2410c;
-    --diff-add-text: #14532d;
-    --diff-del-text: #7f1d1d;
-  }
-}
-
-* { box-sizing: border-box; }
-
-html {
-  scrollbar-color: #27272a #09090b;
-  scrollbar-width: thin;
-}
-
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: #09090b; }
-::-webkit-scrollbar-thumb { background: #27272a; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
-
-::selection {
-  background: #3f3f46;
-  color: #fafafa;
-}
-
-html, body {
-  margin: 0;
-  padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 13.5px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  min-height: 100vh;
-}
-
-input, textarea, select {
-  caret-color: var(--text);
-}
-
-:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
-
-a {
-  color: var(--text);
-  text-decoration: none;
-  text-underline-offset: 3px;
-  transition: color 150ms var(--ease);
-}
-a:hover {
-  color: #ffffff;
-  text-decoration: underline;
-}
-
-code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.num, .tab-count, .tree-size, .lang-pct, .line-num, .sha-pill, .explain-ln, .count-badge {
-  font-variant-numeric: tabular-nums;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-/* Topbar */
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-
-.topbar-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.topbar-left {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text);
-  font-weight: 600;
-  font-size: 14px;
-  letter-spacing: -0.015em;
-  flex-shrink: 0;
-}
-.brand:hover { text-decoration: none; color: #fff; }
-
-.brand-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text);
-}
-
-.nav-links {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.nav-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-secondary);
-  padding: 5px 9px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  font-weight: 450;
-  transition: background 150ms var(--ease), color 150ms var(--ease);
-}
-.nav-link:hover {
-  background: var(--elevated);
-  color: var(--text);
-  text-decoration: none;
-}
-
-.nav-search {
-  display: flex;
-  align-items: center;
-}
-.nav-search input {
-  width: 220px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 5px 10px;
-  color: var(--text);
-  font-size: 12.5px;
-  font-family: inherit;
-  transition: border-color 150ms var(--ease), background 150ms var(--ease);
-}
-.nav-search input:focus {
-  outline: none;
-  border-color: var(--border-strong);
-  background: var(--elevated);
-}
-.nav-search input::placeholder { color: var(--text-muted); }
-
-/* Layout */
-.container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px 20px 56px;
-}
-
-.page-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-}
-
-.page-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.page-title-row h1 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.count-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 500;
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-}
-
-.grid-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
-  gap: 24px;
-  align-items: start;
-}
-
-@media (max-width: 900px) {
-  .grid-main { grid-template-columns: 1fr; }
-  .nav-search input { width: 140px; }
-}
-
-/* Panels & Flat Lists */
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.repo-list {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.repo-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-  transition: background 150ms var(--ease);
-}
-.repo-row:first-child { border-top: none; }
-.repo-row:hover { background: var(--elevated); }
-
-.repo-row-main { min-width: 0; flex: 1; }
-.repo-row-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.repo-row-title {
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--text);
-  letter-spacing: -0.01em;
-}
-.repo-row-title:hover { color: #ffffff; }
-.repo-row-desc {
-  margin: 3px 0 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.repo-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-@media (max-width: 720px) {
-  .repo-row { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .repo-row-desc { white-space: normal; }
-}
-
-/* Badges & Tags */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-  font-weight: 500;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  background: var(--elevated);
-  line-height: 1.5;
-}
-.ach-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 5px;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  border: 1px solid var(--border-strong);
-  color: #d4d4d8;
-  background: var(--elevated);
-  line-height: 1.5;
-}
-.pill-open { border-color: rgba(34, 197, 94, 0.3); color: #86efac; background: var(--green-soft); }
-.pill-closed { border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; background: var(--danger-soft); }
-.pill-merged { border-color: rgba(168, 85, 247, 0.3); color: #d8b4fe; background: var(--purple-soft); }
-.pill-permit { border-color: rgba(34, 197, 94, 0.28); color: #86efac; background: var(--green-soft); }
-.pill-require { border-color: rgba(234, 179, 8, 0.28); color: #fde047; background: var(--amber-soft); }
-.pill-forbid { border-color: rgba(239, 68, 68, 0.28); color: #fca5a5; background: var(--danger-soft); }
-
-.lang-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-/* Buttons */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--elevated);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: inherit;
-  line-height: 1.4;
-  transition: background 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
-}
-.btn:hover {
-  background: #222226;
-  border-color: var(--border-strong);
-  text-decoration: none;
-  color: #ffffff;
-}
-.btn-primary {
-  background: var(--btn-primary-bg);
-  border-color: var(--btn-primary-bg);
-  color: var(--btn-primary-text);
-  font-weight: 600;
-}
-.btn-primary:hover {
-  background: var(--btn-primary-hover);
-  border-color: var(--btn-primary-hover);
-  color: var(--btn-primary-text);
-}
-.btn-danger {
-  background: transparent;
-  border-color: rgba(239, 68, 68, 0.35);
-  color: #f87171;
-}
-.btn-danger:hover {
-  background: var(--danger-soft);
-  border-color: var(--danger);
-  color: #fecaca;
-}
-.btn-sm { padding: 4px 10px; font-size: 12px; }
-.btn-ghost { background: transparent; border-color: transparent; color: var(--text-secondary); }
-.btn-ghost:hover { background: var(--elevated); border-color: transparent; color: var(--text); }
-
-/* Repo Header & Tabs */
-.repo-header {
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-.repo-header-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 14px 20px 0;
-}
-.repo-breadcrumb {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 15px;
-  margin-bottom: 10px;
-  flex-wrap: wrap;
-}
-.repo-breadcrumb a { color: var(--text-secondary); }
-.repo-breadcrumb a:hover { color: var(--text); }
-.repo-breadcrumb .sep { color: var(--text-muted); }
-.repo-breadcrumb .repo-name { font-weight: 600; color: var(--text); }
-
-.repo-tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  overflow-x: auto;
-  margin-bottom: -1px;
-}
-.repo-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  border-bottom: 2px solid transparent;
-  transition: color 150ms var(--ease), border-color 150ms var(--ease);
-}
-.repo-tab:hover { color: var(--text); text-decoration: none; }
-.repo-tab.active {
-  color: var(--text);
-  border-bottom-color: var(--text);
-}
-.tab-count {
-  font-size: 11px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-}
-
-/* Action bar above tree */
-.tree-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.branch-select {
-  appearance: none;
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 5px 10px;
-  cursor: pointer;
-  transition: border-color 150ms var(--ease);
-}
-.branch-select:hover { border-color: var(--border-strong); }
-
-.clone-box {
-  display: flex;
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  max-width: 100%;
-}
-.clone-box input {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 5px 10px;
-  width: 280px;
-  max-width: 58vw;
-  outline: none;
-}
-.clone-box button {
-  background: var(--elevated);
-  border: none;
-  border-left: 1px solid var(--border);
-  color: var(--text);
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: inherit;
-  transition: background 150ms var(--ease), color 150ms var(--ease);
-}
-.clone-box button:hover { background: #222226; }
-.clone-box button.copied { color: #86efac; background: var(--green-soft); }
-
-/* File Tree */
-.tree-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.tree-row {
-  border-top: 1px solid var(--border);
-  transition: background 150ms var(--ease);
-}
-.tree-row:first-child { border-top: none; }
-.tree-row:hover { background: var(--elevated); }
-.tree-row td { padding: 7px 14px; font-size: 13px; }
-.tree-icon {
-  width: 28px;
-  color: var(--text-muted);
-  text-align: center;
-  vertical-align: middle;
-  padding-right: 0 !important;
-}
-.tree-name a { color: var(--text); font-weight: 450; }
-.tree-name a:hover { color: #ffffff; }
-.tree-size {
-  text-align: right;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-/* Language Bar */
-.lang-bar {
-  display: flex;
-  height: 6px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--elevated);
-  gap: 1px;
-  margin: 8px 0 10px;
-}
-.lang-seg {
-  height: 100%;
-  transition: opacity 150ms var(--ease);
-}
-.lang-seg:hover { opacity: 0.8; }
-
-.lang-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  font-size: 12px;
-}
-.lang-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-}
-.lang-pct {
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-
-/* Sidebar */
-.sidebar-section {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border);
-}
-.sidebar-section:first-child { padding-top: 0; }
-.sidebar-section:last-child { border-bottom: none; }
-.sidebar-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin: 0 0 8px;
-}
-
-.dpl-group { margin-top: 8px; }
-.dpl-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; display: block; }
-.pill-row { display: flex; flex-wrap: wrap; gap: 5px; }
-
-/* Code Viewer */
-.blob-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 14px;
-  background: var(--elevated);
-  border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-.blob-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.code-scroll { overflow-x: auto; }
-.code-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.55;
-}
-.code-table tr:hover { background: rgba(255, 255, 255, 0.02); }
-.line-num {
-  width: 48px;
-  padding: 0 12px;
-  text-align: right;
-  user-select: none;
-  color: var(--text-muted);
-  border-right: 1px solid var(--border);
-}
-.line-num a { color: inherit; }
-.line-num a:hover { color: var(--text); text-decoration: none; }
-.line-code {
-  padding: 0 14px;
-  white-space: pre;
-  color: #e4e4e7;
-}
-
-/* Syntax Tokens (restrained neutral-friendly dark syntax) */
-.tok-kw { color: #f472b6; font-weight: 500; }
-.tok-str { color: #86efac; }
-.tok-num { color: #93c5fd; }
-.tok-com { color: #71717a; font-style: italic; }
-.tok-fn { color: #c4b5fd; }
-.tok-type { color: #fdba74; }
-
-/* Explain Drawer */
-.explain-drawer {
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  transition: max-height 240ms var(--ease), opacity 200ms var(--ease);
-  border-bottom: 0 solid var(--border);
-  background: var(--bg);
-}
-.explain-drawer.open {
-  max-height: 480px;
-  opacity: 1;
-  overflow-y: auto;
-  border-bottom: 1px solid var(--border);
-}
-.explain-inner { padding: 14px 16px; }
-.explain-summary {
-  font-size: 13px;
-  color: var(--text);
-  margin: 0 0 10px;
-}
-.explain-list {
-  display: grid;
-  gap: 4px;
-}
-.explain-item {
-  display: grid;
-  grid-template-columns: 42px 72px 1fr;
-  gap: 10px;
-  align-items: baseline;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.explain-ln { font-family: var(--font-mono); color: var(--text-muted); }
-.explain-kind {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-}
-.explain-note { color: var(--text-secondary); }
-
-/* Markdown */
-.markdown-body {
-  padding: 20px 24px;
-  font-size: 14px;
-  line-height: 1.65;
-  color: #e4e4e7;
-}
-.markdown-body a {
-  color: var(--text);
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-}
-.markdown-body a:hover { text-decoration-color: var(--text); }
-.markdown-body h1, .markdown-body h2, .markdown-body h3 {
-  margin-top: 20px;
-  margin-bottom: 8px;
-  font-weight: 600;
-  color: var(--text);
-  letter-spacing: -0.015em;
-}
-.markdown-body h1 { font-size: 20px; border-bottom: 1px solid var(--border); padding-bottom: 6px; margin-top: 0; }
-.markdown-body h2 { font-size: 16.5px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
-.markdown-body h3 { font-size: 14.5px; }
-.markdown-body code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-}
-.markdown-body .md-code-wrap {
-  position: relative;
-  margin: 12px 0;
-}
-.markdown-body .md-code-toolbar {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  z-index: 2;
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  padding: 2px 2px 2px 6px;
-  border-radius: var(--radius-sm);
-}
-.markdown-body .md-code-lang {
-  font-size: 11px;
-  font-family: var(--font-mono);
-  color: var(--text-muted);
-  user-select: none;
-}
-.markdown-body .md-code-copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-secondary);
-  cursor: pointer;
-  opacity: 0.78;
-  transition: opacity 140ms ease, background 140ms ease, color 140ms ease, border-color 140ms ease;
-}
-.markdown-body .md-code-wrap:hover .md-code-copy,
-.markdown-body .md-code-copy:focus-visible {
-  opacity: 1;
-}
-.markdown-body .md-code-copy:hover {
-  background: var(--elevated);
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.markdown-body .md-code-copy.is-copied {
-  opacity: 1;
-  color: #3FB950;
-  border-color: rgba(63, 185, 80, 0.45);
-}
-.markdown-body pre {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 14px;
-  overflow-x: auto;
-  margin: 0;
-}
-.markdown-body .md-code-wrap pre {
-  padding-right: 92px;
-}
-.markdown-body pre code { background: none; border: none; padding: 0; }
-.markdown-body blockquote {
-  margin: 10px 0;
-  padding: 2px 12px;
-  border-left: 2px solid var(--border-strong);
-  color: var(--text-secondary);
-}
-.markdown-body .md-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 12px 0;
-}
-.markdown-body .md-table th, .markdown-body .md-table td {
-  border: 1px solid var(--border);
-  padding: 7px 10px;
-  text-align: left;
-}
-.markdown-body .md-table th { background: var(--elevated); color: var(--text); }
-
-/* Diff Viewer */
-.diff-block {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.55;
-  overflow-x: auto;
-  padding: 8px 0;
-}
-.diff-line { padding: 0 14px; white-space: pre; }
-.diff-add { background: rgba(34, 197, 94, 0.12); color: #bbf7d0; }
-.diff-del { background: rgba(239, 68, 68, 0.12); color: #fecaca; }
-.diff-hunk { background: var(--elevated); color: var(--text-secondary); padding-top: 3px; padding-bottom: 3px; }
-
-/* Forms & Settings */
-.form-card {
-  max-width: 540px;
-  margin: 0 auto;
-  padding: 22px 24px;
-}
-.field { margin-bottom: 14px; }
-.field label {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 500;
-  margin-bottom: 5px;
-  color: var(--text);
-}
-.field input[type="text"],
-.field input[type="password"],
-.field input[type="email"],
-.field input[type="url"],
-.field select,
-.field textarea {
-  width: 100%;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 7px 10px;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13px;
-  outline: none;
-  transition: border-color 150ms var(--ease);
-}
-.field textarea { min-height: 100px; resize: vertical; font-family: var(--font-mono); font-size: 12.5px; }
-.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--border-strong); }
-
-.setting-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-}
-.setting-label {
-  font-size: 13.5px;
-  font-weight: 550;
-  color: var(--text);
-  display: block;
-  margin-bottom: 3px;
-}
-.setting-desc {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  margin: 0;
-  line-height: 1.45;
-}
-
-.toggle {
-  position: relative;
-  display: inline-block;
-  width: 36px;
-  height: 20px;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-.toggle input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-.toggle-track {
-  position: absolute;
-  inset: 0;
-  background: var(--elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background 150ms var(--ease), border-color 150ms var(--ease);
-}
-.toggle-track::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  transition: transform 150ms var(--ease), background 150ms var(--ease);
-}
-.toggle input:checked + .toggle-track {
-  background: var(--text);
-  border-color: var(--text);
-}
-.toggle input:checked + .toggle-track::after {
-  transform: translateX(16px);
-  background: var(--bg);
-}
-.toggle input:focus-visible + .toggle-track {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
-
-.alert {
-  padding: 10px 14px;
-  border-radius: var(--radius);
-  margin-bottom: 14px;
-  font-size: 13px;
-  border: 1px solid var(--border);
-}
-.alert-error { background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.35); color: #fecaca; }
-.alert-ok { background: var(--green-soft); border-color: rgba(34, 197, 94, 0.3); color: #bbf7d0; }
-
-/* List items (commits, issues, PRs) */
-.list-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 11px 16px;
-  border-top: 1px solid var(--border);
-  transition: background 150ms var(--ease);
-}
-.list-row:first-child { border-top: none; }
-.list-row:hover { background: var(--elevated); }
-.list-title { font-weight: 550; color: var(--text); font-size: 13.5px; }
-.list-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
-.sha-pill {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-.sha-pill:hover { color: var(--text); border-color: var(--border-strong); text-decoration: none; }
-
-.empty-state {
-  text-align: center;
-  padding: 36px 20px;
-  color: var(--text-secondary);
-}
-
-.footer {
-  max-width: 1200px;
-  width: 100%;
-  margin: auto auto 0;
-  padding: 16px 20px 28px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-/* Theme-aware overrides */
-html { scrollbar-color: var(--border) var(--bg); }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: var(--border); }
-::-webkit-scrollbar-thumb:hover { background: var(--border-strong); }
-::selection { background: var(--border-strong); color: var(--text); }
-a:hover { color: var(--text-strong); }
-.btn:hover { background: var(--hover-bg); color: var(--text-strong); }
-.pill-open, .pill-permit { color: var(--green-text); }
-.pill-closed, .pill-forbid { color: var(--danger-text); }
-.pill-merged { color: var(--purple-text); }
-.pill-require { color: var(--amber-text); }
-.markdown-body { color: var(--text-code); }
-.diff-add { background: var(--green-soft); color: var(--diff-add-text); }
-.diff-del { background: var(--danger-soft); color: var(--diff-del-text); }
-.alert-error { color: var(--danger-text); }
-.alert-ok { color: var(--green-text); }
-.code-table { font-size: var(--code-font-size); tab-size: var(--tab-size); -moz-tab-size: var(--tab-size); }
-.code-table tr:hover { background: rgba(128, 128, 128, 0.06); }
-.line-code { color: var(--text-code); }
-.tok-kw { color: var(--tok-kw); }
-.tok-str { color: var(--tok-str); }
-.tok-num { color: var(--tok-num); }
-.tok-com { color: var(--tok-com); }
-.tok-fn { color: var(--tok-fn); }
-.tok-type { color: var(--tok-type); }
-body.wrap-lines .line-code { white-space: pre-wrap; word-break: break-word; }
-body.hide-line-numbers .line-num { display: none; }
-body.compact-mode .repo-row, body.compact-mode .list-row { padding: 7px 12px; }
-body.compact-mode .tree-row td { padding: 4px 12px; }
-body.compact-mode .container { padding: 14px 16px 40px; }
-
-/* Collapsible Slide-Over Drawer App Shell */
-.topbar-inner { max-width: none; padding: 0 18px; }
-.app-shell { display: flex; min-height: calc(100vh - 52px); }
-.app-sidebar {
-  position: fixed;
-  top: 52px;
-  left: 0;
-  bottom: 0;
-  z-index: 60;
-  width: 256px;
-  background: var(--bg);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 12px 10px;
-  overflow-y: auto;
-  transform: translateX(-100%);
-  transition: transform 200ms var(--ease);
-}
-body.sidebar-open .app-sidebar { transform: translateX(0); }
-.sidebar-nav-group { display: flex; flex-direction: column; gap: 2px; }
-.sidebar-divider { height: 1px; background: var(--border); margin: 10px 6px; }
-.sidebar-item {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
-  border-radius: var(--radius);
-  font-size: 13px;
-  font-weight: 450;
-  color: var(--text-secondary);
-  transition: background 150ms var(--ease), color 150ms var(--ease);
-}
-.sidebar-item:hover { background: var(--elevated); color: var(--text); text-decoration: none; }
-.sidebar-item.active { background: var(--elevated); color: var(--text); font-weight: 550; }
-.app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.sidebar-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 150ms var(--ease), border-color 150ms var(--ease);
-}
-.sidebar-toggle:hover { background: var(--elevated); border-color: var(--border-strong); }
-.sidebar-backdrop { display: none; }
-body.sidebar-open .sidebar-backdrop {
-  display: block;
-  position: fixed;
-  inset: 52px 0 0 0;
-  background: rgba(0, 0, 0, 0.55);
-  z-index: 50;
-}
-
-/* GitHub-Style 2-Column User Profile */
-.profile-layout {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
-}
-@media (max-width: 820px) {
-  .profile-layout { grid-template-columns: 1fr; gap: 20px; }
-}
-.profile-sidebar { display: flex; flex-direction: column; gap: 12px; }
-.profile-avatar {
-  width: 224px;
-  height: 224px;
-  border-radius: 50%;
-  background: var(--elevated);
-  border: 1px solid var(--border-strong);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 72px;
-  font-weight: 600;
-  color: var(--text);
-  letter-spacing: -0.04em;
-  overflow: hidden;
-  user-select: none;
-}
-.profile-avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-@media (max-width: 820px) {
-  .profile-avatar { width: 96px; height: 96px; font-size: 36px; }
-}
-.profile-names h1 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-}
-.profile-handle {
-  font-size: 15px;
-  color: var(--text-secondary);
-  font-weight: 400;
-}
-.profile-stats {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  flex-wrap: wrap;
-}
-.profile-stats strong { color: var(--text); font-weight: 600; }
-.profile-org-grid { display: flex; flex-wrap: wrap; gap: 6px; }
-.profile-org-tile {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius);
-  background: var(--elevated);
-  border: 1px solid var(--border);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  transition: border-color 150ms var(--ease), background 150ms var(--ease);
-}
-.profile-org-tile:hover { border-color: var(--border-strong); background: var(--hover-bg); text-decoration: none; }
-
-.profile-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 18px;
-}
-.profile-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  transition: color 150ms var(--ease), border-color 150ms var(--ease);
-}
-.profile-tab:hover { color: var(--text); text-decoration: none; }
-.profile-tab.active { color: var(--text); border-bottom-color: var(--text); }
-
-.pinned-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 20px;
-}
-@media (max-width: 680px) { .pinned-grid { grid-template-columns: 1fr; } }
-.pinned-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 13px 15px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  transition: border-color 150ms var(--ease), background 150ms var(--ease);
-}
-.pinned-card:hover { border-color: var(--border-strong); background: var(--elevated); }
-
-.pinned-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.pinned-header .section-label { margin: 0; }
-.pinned-customize-link {
-  font-size: 12px;
-  color: var(--text-muted);
-  transition: color 150ms var(--ease);
-}
-.pinned-customize-link:hover { color: var(--text); text-decoration: none; }
-
-.profile-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.35;
-}
-.profile-status svg { flex-shrink: 0; color: var(--text-muted); }
-.profile-meta-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-}
-.profile-meta-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.profile-meta-item svg { flex-shrink: 0; color: var(--text-muted); }
-.profile-meta-item a {
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.profile-meta-item a:hover { color: var(--text); }
-.profile-meta-item span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Contributions Heatmap */
-.contrib-card {
-  padding: 14px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.contrib-scroll { overflow-x: auto; padding-bottom: 4px; }
-.contrib-wrap { display: block; width: 100%; min-width: 560px; }
-.contrib-months {
-  display: grid;
-  grid-template-columns: repeat(53, minmax(0, 1fr));
-  gap: 2px;
-  margin-left: 30px;
-  margin-bottom: 5px;
-  font-size: 10px;
-  line-height: 12px;
-  color: var(--text-muted);
-  user-select: none;
-}
-.contrib-month-lbl {
-  white-space: nowrap;
-  overflow: visible;
-}
-.contrib-body {
-  display: flex;
-  align-items: stretch;
-  width: 100%;
-}
-.contrib-weekdays {
-  display: grid;
-  grid-template-rows: repeat(7, 1fr);
-  gap: 2px;
-  width: 24px;
-  margin-right: 6px;
-  font-size: 9.5px;
-  line-height: 1;
-  color: var(--text-muted);
-  text-align: right;
-  align-items: center;
-  user-select: none;
-  flex-shrink: 0;
-}
-.contrib-grid {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(7, 1fr);
-  grid-template-columns: repeat(53, minmax(0, 1fr));
-  gap: 2px;
-}
-.contrib-cell {
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: 2px;
-  background: var(--elevated);
-  border: 1px solid rgba(128, 128, 128, 0.08);
-  display: block;
-}
-.contrib-cell.contrib-future {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-/* 3-column GitHub-style signed-in dashboard */
-.dash-grid {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 240px;
-  gap: 22px;
-  align-items: start;
-}
-.dash-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.dash-acct {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-}
-.dash-acct-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--elevated);
-  border: 1px solid var(--border-strong);
-  display: grid;
-  place-items: center;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.dash-acct-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.dash-repo-filter {
-  width: 100%;
-  padding: 5px 9px;
-  font-size: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  margin-bottom: 8px;
-}
-.dash-repo-filter:focus { outline: none; border-color: var(--border-strong); }
-.dash-repo-link {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 6px;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: 12.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dash-repo-link:hover { background: var(--elevated); text-decoration: none; }
-.dash-repo-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-muted);
-  flex-shrink: 0;
-}
-@media (max-width: 1040px) {
-  .dash-grid { grid-template-columns: 220px minmax(0, 1fr); }
-  .dash-right { grid-column: 1 / -1; }
-}
-@media (max-width: 760px) {
-  .dash-grid { grid-template-columns: 1fr; }
-}
-
-/* Signed-out About / Landing Page (taste-minimalist + Obsidian & Vermilion) */
-.about-shell {
-  max-width: 960px;
-  margin: 0 auto;
-}
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes aboutEnter {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-  .about-enter {
-    animation: aboutEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-  .about-enter-2 { animation-delay: 80ms; }
-  .about-enter-3 { animation-delay: 160ms; }
-}
-.about-hero {
-  min-height: calc(100vh - 140px);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 56px 0 72px;
-}
-.about-mark {
-  width: 48px;
-  height: 48px;
-  margin-bottom: 28px;
-}
-.about-title {
-  margin: 0 0 20px;
-  font-family: "SF Pro Display", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: clamp(38px, 6vw, 64px);
-  font-weight: 650;
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-  color: var(--text);
-  max-width: 19ch;
-  text-wrap: normal;
-}
-.about-title .dot {
-  color: #FF5A1F;
-}
-.about-tw {
-  position: relative;
-  display: block;
-}
-.about-tw-sizer {
-  visibility: hidden;
-  display: block;
-}
-.about-tw-live {
-  position: absolute;
-  inset: 0;
-  display: block;
-}
-.about-tw-caret {
-  display: inline-block;
-  width: 0.08em;
-  min-width: 3px;
-  height: 0.86em;
-  margin-left: 0.06em;
-  background: #FF5A1F;
-  vertical-align: -0.08em;
-  border-radius: 1px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  @keyframes aboutCaretBlink {
-    0%, 49% { opacity: 1; }
-    50%, 100% { opacity: 0; }
-  }
-  .about-tw-caret.is-done {
-    animation: aboutCaretBlink 1.05s steps(1, end) infinite;
-  }
-}
-.about-lead {
-  margin: 0 0 32px;
-  font-size: 17px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  max-width: 48ch;
-}
-.about-actions {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-}
-.btn-vermilion {
-  background: #FF5A1F;
-  border-color: #FF5A1F;
-  color: #09090B;
-  font-weight: 600;
-  padding: 9px 18px;
-  font-size: 14px;
-  border-radius: 6px;
-  transition: background 160ms ease, transform 120ms ease;
-}
-.btn-vermilion:hover {
-  background: #ff6e3a;
-  border-color: #ff6e3a;
-  color: #09090B;
-  text-decoration: none;
-}
-.btn-vermilion:active {
-  transform: scale(0.98);
-}
-.about-text-link {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  text-decoration: none;
-  transition: color 150ms ease;
-}
-.about-text-link:hover {
-  color: var(--text);
-  text-decoration: none;
-}
-.about-section {
-  padding: 64px 0;
-  border-top: 1px solid var(--border);
-}
-.about-app-frame {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.about-app-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.about-app-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) 260px;
-  gap: 0;
-}
-.about-app-tree {
-  border-right: 1px solid var(--border);
-}
-.about-app-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  color: var(--text);
-}
-.about-app-row:last-child { border-bottom: 0; }
-.about-app-row span:last-child { color: var(--text-muted); font-size: 12px; }
-.about-app-side {
-  padding: 18px;
-}
-.about-app-bar {
-  display: flex;
-  height: 7px;
-  border-radius: 3px;
-  overflow: hidden;
-  background: var(--elevated);
-  margin: 10px 0 12px;
-}
-.about-spec-list {
-  border-top: 1px solid var(--border);
-}
-.about-spec-row {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 24px;
-  padding: 28px 0;
-  border-bottom: 1px solid var(--border);
-  align-items: baseline;
-}
-.about-spec-label {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-  letter-spacing: -0.01em;
-}
-.about-spec-body {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  max-width: 58ch;
-}
-@media (max-width: 780px) {
-  .about-hero { min-height: auto; padding: 32px 0 48px; }
-  .about-app-body { grid-template-columns: 1fr; }
-  .about-app-tree { border-right: 0; border-bottom: 1px solid var(--border); }
-  .about-spec-row { grid-template-columns: 1fr; gap: 8px; padding: 20px 0; }
-}
-.contrib-l1 { background: #14532d; border-color: rgba(34, 197, 94, 0.25); }
-.contrib-l2 { background: #15803d; border-color: rgba(34, 197, 94, 0.35); }
-.contrib-l3 { background: #22c55e; border-color: rgba(34, 197, 94, 0.45); }
-.contrib-l4 { background: #4ade80; border-color: rgba(74, 222, 128, 0.55); }
-:root[data-theme="light"] .contrib-l1 { background: #bbf7d0; }
-:root[data-theme="light"] .contrib-l2 { background: #86efac; }
-:root[data-theme="light"] .contrib-l3 { background: #22c55e; }
-:root[data-theme="light"] .contrib-l4 { background: #15803d; }
-.contrib-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-.contrib-legend { display: inline-flex; align-items: center; gap: 3px; }
-
-/* Auth details block */
-.auth-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 16px 0;
-  color: var(--text-muted);
-  font-size: 11.5px;
-}
-.auth-divider::before, .auth-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-.gh-token-details {
-  margin-top: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-.gh-token-details summary {
-  padding: 9px 12px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  list-style: none;
-}
-.gh-token-details summary::-webkit-details-marker { display: none; }
-.gh-token-details summary:hover { color: var(--text); }
-.gh-token-details[open] summary { border-bottom: 1px solid var(--border); color: var(--text); }
-.gh-token-body { padding: 12px; }
-
-.user-avatar-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px 3px 4px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.user-avatar-chip:hover { background: var(--elevated); text-decoration: none; }
-.user-avatar-dot {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--elevated);
-  border: 1px solid var(--border-strong);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-/* Top-Right Avatar Dropdown Menu */
-.avatar-menu { position: relative; display: inline-flex; align-items: center; }
-.avatar-trigger {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  background: var(--elevated);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  overflow: hidden;
-  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-.avatar-trigger:hover, .avatar-menu.open .avatar-trigger {
-  border-color: var(--text-secondary);
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.06);
-}
-.avatar-trigger img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.avatar-popover {
-  display: none;
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  min-width: 232px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  padding: 4px;
-  z-index: 60;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-}
-.avatar-menu.open .avatar-popover { display: block; }
-.avatar-popover-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px 10px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 4px;
-}
-.avatar-popover-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--elevated);
-  border: 1px solid var(--border-strong);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.avatar-popover-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.avatar-popover-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  line-height: 1.25;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.avatar-popover-handle {
-  font-size: 12px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.avatar-popover-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--text);
-  font-size: 12.5px;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  text-decoration: none;
-  transition: background 120ms var(--ease);
-}
-.avatar-popover-item svg { color: var(--text-muted); flex-shrink: 0; }
-.avatar-popover-item:hover { background: var(--elevated); text-decoration: none; color: var(--text); }
-.avatar-popover-item:hover svg { color: var(--text); }
-.avatar-popover-divider { height: 1px; background: var(--border); margin: 4px 0; }
-
-/* Profile Settings & Pin Customizer */
-.profile-settings-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
-  gap: 24px;
-  align-items: start;
-}
-@media (max-width: 720px) {
-  .profile-settings-grid { grid-template-columns: 1fr; }
-}
-.profile-preview-card {
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 10px;
-}
-.profile-preview-avatar {
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  background: var(--elevated);
-  border: 1px solid var(--border-strong);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 48px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-}
-.profile-preview-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pin-check-list { display: flex; flex-direction: column; }
-.pin-check-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
-  cursor: pointer;
-  transition: background 120ms var(--ease);
-}
-.pin-check-item:first-child { border-top: none; }
-.pin-check-item:hover { background: var(--elevated); }
-.pin-check-item input[type="checkbox"] {
-  margin-top: 3px;
-  accent-color: var(--text);
-  cursor: pointer;
-}
-
-/* Org description 2-line clamp */
-.org-desc-clamp {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-top: 2px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  line-height: 1.45;
-}
-
-/* Settings sub-tabs */
-.settings-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
-.settings-tab {
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  transition: color 150ms var(--ease), border-color 150ms var(--ease);
-}
-.settings-tab:hover { color: var(--text); text-decoration: none; }
-.settings-tab.active { color: var(--text); border-bottom-color: var(--text); }
-.setting-row + .setting-row { border-top: 1px solid var(--border); }
-.setting-control { flex-shrink: 0; min-width: 140px; display: flex; justify-content: flex-end; align-items: center; }
-.setting-control select {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 5px 10px;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12.5px;
-}
-
-/* Stars & Forks */
-.stat-chip { display: inline-flex; align-items: center; gap: 4px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.repo-header-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
-.repo-header-top .repo-breadcrumb { margin-bottom: 0; }
-.repo-header-actions { display: flex; align-items: center; gap: 6px; }
-.btn-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--elevated);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: inherit;
-  transition: background 150ms var(--ease), border-color 150ms var(--ease);
-}
-.btn-stat:hover { background: var(--hover-bg); border-color: var(--border-strong); text-decoration: none; }
-.btn-stat.starred { border-color: var(--border-strong); background: var(--bg); }
-.btn-stat .stat-count { padding-left: 5px; margin-left: 2px; border-left: 1px solid var(--border); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-
-/* Home Hub */
-.quick-actions-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 12px 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  margin-bottom: 16px;
-}
-.rotm-inline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 9px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--text);
-  border-radius: var(--radius);
-  margin-bottom: 16px;
-  font-size: 12.5px;
-}
-.top-repos-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
-@media (max-width: 820px) { .top-repos-grid { grid-template-columns: 1fr; } }
-.top-repo-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  transition: border-color 150ms var(--ease), background 150ms var(--ease);
-}
-.top-repo-card:hover { border-color: var(--border-strong); background: var(--elevated); }
-.section-label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin: 0 0 8px; }
-
-/* Download & Plus Popovers (<details>) */
-.download-menu { position: relative; display: inline-block; }
-.download-menu summary { list-style: none; }
-.download-menu summary::-webkit-details-marker { display: none; }
-.download-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  min-width: 176px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  padding: 4px;
-  z-index: 45;
-}
-.download-popover a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  font-size: 12.5px;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-}
-.download-popover a:hover { background: var(--elevated); text-decoration: none; }
-
-/* Vote Bar */
-.vote-bar-track { height: 5px; background: var(--elevated); border-radius: 999px; overflow: hidden; width: 110px; }
-.vote-bar-fill { height: 100%; background: var(--text); border-radius: 999px; }
-
-/* Live Interactive .md Builder & File Editor */
-.editor-shell { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.editor-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--elevated);
-  border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-.editor-md-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-.md-tool-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 7px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: var(--font-mono);
-}
-.md-tool-btn:hover { background: var(--elevated); border-color: var(--border); color: var(--text); }
-.pane-switcher { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-.pane-btn {
-  padding: 3px 10px;
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: inherit;
-}
-.pane-btn:last-child { border-right: none; }
-.pane-btn.active { background: var(--text); color: var(--bg); }
-.editor-body { display: grid; grid-template-columns: 1fr 1fr; min-height: 440px; }
-.editor-body.mode-write { grid-template-columns: 1fr; }
-.editor-body.mode-write .editor-preview-pane { display: none; }
-.editor-body.mode-preview { grid-template-columns: 1fr; }
-.editor-body.mode-preview .editor-write-pane { display: none; }
-@media (max-width: 820px) { .editor-body { grid-template-columns: 1fr; } }
-.editor-write-pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); }
-.editor-body.mode-write .editor-write-pane { border-right: none; }
-.editor-textarea {
-  width: 100%;
-  min-height: 440px;
-  flex: 1;
-  background: var(--bg);
-  color: var(--text-code);
-  border: none;
-  padding: 14px 16px;
-  font-family: var(--font-mono);
-  font-size: var(--code-font-size);
-  line-height: 1.55;
-  tab-size: var(--tab-size);
-  resize: vertical;
-  outline: none;
-  white-space: pre;
-  overflow-x: auto;
-}
-body.wrap-lines .editor-textarea { white-space: pre-wrap; word-break: break-word; }
-.editor-preview-pane { background: var(--surface); overflow-y: auto; max-height: 620px; }
-
-/* Code Search Matches */
-.search-match {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 5px 14px;
-  border-top: 1px solid var(--border);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-.search-match:hover { background: var(--elevated); }
-.search-match-ln { color: var(--text-muted); min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
-.search-match-code { color: var(--text-code); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-"""
-
-JS = """
-function _copyString(text, onDone) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(onDone).catch(() => {
-      _copyFallback(text);
-      onDone();
-    });
-  } else {
-    _copyFallback(text);
-    onDone();
-  }
-}
-function _copyFallback(text) {
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.setAttribute('readonly', '');
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  try { document.execCommand('copy'); } catch (e) {}
-  document.body.removeChild(ta);
-}
-const _COPY_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';
-const _CHECK_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg>';
-function copyCodeBlock(btn) {
-  const wrap = btn.closest('.md-code-wrap');
-  const code = wrap && wrap.querySelector('pre code');
-  if (!code) return;
-  const text = code.innerText.replace(/\\n$/, '');
-  _copyString(text, () => {
-    btn.classList.add('is-copied');
-    btn.innerHTML = _CHECK_ICON_SVG;
-    btn.setAttribute('title', 'Copied');
-    clearTimeout(btn._copyTimer);
-    btn._copyTimer = setTimeout(() => {
-      btn.classList.remove('is-copied');
-      btn.innerHTML = _COPY_ICON_SVG;
-      btn.setAttribute('title', 'Copy');
-    }, 1600);
-  });
-}
-function copyBlobCode(btn) {
-  const card = btn.closest('.card');
-  const cells = card ? card.querySelectorAll('.code-table tr td:nth-child(2)') : [];
-  if (!cells.length) return;
-  const lines = [];
-  cells.forEach((td) => { lines.push(td.textContent); });
-  _copyString(lines.join('\\n'), () => {
-    const orig = btn.textContent;
-    btn.textContent = 'Copied';
-    setTimeout(() => { btn.textContent = orig; }, 1500);
-  });
-}
-function copyCloneUrl(btn) {
-  const input = btn.parentElement.querySelector('input');
-  if (!input) return;
-  const text = input.value;
-  const done = () => {
-    const orig = btn.textContent;
-    btn.textContent = 'Copied';
-    btn.classList.add('copied');
-    setTimeout(() => {
-      btn.textContent = orig;
-      btn.classList.remove('copied');
-    }, 1500);
-  };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(done).catch(() => {
-      input.select();
-      document.execCommand('copy');
-      done();
-    });
-  } else {
-    input.select();
-    document.execCommand('copy');
-    done();
-  }
-}
-
-function toggleExplain(btn) {
-  const drawer = document.getElementById('explain-drawer');
-  if (!drawer) return;
-  const isOpen = drawer.classList.toggle('open');
-  btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-  btn.textContent = isOpen ? 'Hide Explain' : 'Explain';
-}
-
-function toggleSidebar() {
-  document.body.classList.toggle('sidebar-open');
-}
-
-function closeSidebar() {
-  document.body.classList.remove('sidebar-open');
-}
-
-function toggleAvatarMenu(btn) {
-  const menu = btn.closest('.avatar-menu');
-  if (!menu) return;
-  const isOpen = menu.classList.toggle('open');
-  btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-}
-
-function closeAvatarMenus() {
-  document.querySelectorAll('.avatar-menu.open').forEach(function(m) {
-    m.classList.remove('open');
-    const btn = m.querySelector('.avatar-trigger');
-    if (btn) btn.setAttribute('aria-expanded', 'false');
-  });
-  document.querySelectorAll('details.download-menu[open]').forEach(function(d) {
-    d.removeAttribute('open');
-  });
-}
-
-document.addEventListener('click', function(e) {
-  if (!e.target.closest('.avatar-menu')) {
-    document.querySelectorAll('.avatar-menu.open').forEach(function(m) {
-      m.classList.remove('open');
-      const btn = m.querySelector('.avatar-trigger');
-      if (btn) btn.setAttribute('aria-expanded', 'false');
-    });
-  }
-  if (!e.target.closest('details.download-menu')) {
-    document.querySelectorAll('details.download-menu[open]').forEach(function(d) {
-      d.removeAttribute('open');
-    });
-  }
-});
-
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape') {
-    closeSidebar();
-    closeAvatarMenus();
-  }
-});
-"""
-
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+CSS = (_STATIC_DIR / "app.css").read_text(encoding="utf-8")
+JS = (_STATIC_DIR / "app.js").read_text(encoding="utf-8")
+_STATIC_VER = hashlib.sha256((CSS + JS).encode("utf-8")).hexdigest()[:10]
 
 def esc(s: Any) -> str:
     return html.escape("" if s is None else str(s))
@@ -2690,7 +432,6 @@ def render_page(
         <nav class="sidebar-nav-group">
           <a class="{_nav_cls('home')}" href="/">{ICON_HOME}<span>Home</span></a>
           <a class="{_nav_cls('orgs')}" href="/orgs">{ICON_ORG}<span>Organizations</span></a>
-          <a class="{_nav_cls('monthly')}" href="/monthly">{ICON_AWARD}<span>Repo of the Month</span></a>
           <a class="{_nav_cls('search')}" href="/search">{ICON_SEARCH}<span>Code Search</span></a>
         </nav>
         {signed_in_nav}
@@ -2712,7 +453,7 @@ def render_page(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" type="image/svg+xml" href="{FAVICON_DATA_URI}">
   <title>{esc(title)} · AchillesHub</title>
-  <style>{CSS}</style>
+  <link rel="stylesheet" href="/static/app.css?v={_STATIC_VER}">
 </head>
 <body{body_cls_attr}>
   <header class="topbar">
@@ -2741,11 +482,11 @@ def render_page(
       </main>
       <footer class="footer">
         <span>AchillesHub</span>
-        <span>Git Smart HTTP · <a href="/orgs" style="color:var(--text-secondary);">Organizations</a> · <a href="/monthly" style="color:var(--text-secondary);">Repo of the Month</a> · <a href="/settings" style="color:var(--text-secondary);">Settings</a></span>
+        <span>Git Smart HTTP · <a href="/about" style="color:var(--text-secondary);">About</a> · <a href="/api/health" style="color:var(--text-secondary);">API</a></span>
       </footer>
     </div>
   </div>
-  <script>{JS}</script>
+  <script src="/static/app.js?v={_STATIC_VER}" defer></script>
 </body>
 </html>"""
 
@@ -2995,12 +736,17 @@ def render_home(
                     f'<span class="lang-dot" style="background:{esc(p0["color"])};"></span>'
                     f'<span>{esc(p0["name"])}</span>{ach}</span>'
                 )
+            desc_html = (
+                f'<div class="org-desc-clamp" style="margin-top:4px;">{esc(r["description"])}</div>'
+                if (r.get("description") or "").strip()
+                else ""
+            )
             cards.append(
                 f"""
                 <div class="top-repo-card">
                   <div>
                     <a href="{href}" style="font-weight:600;font-size:13.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{esc(r['owner'])} / {esc(r['name'])}</a>
-                    <div class="org-desc-clamp" style="margin-top:4px;">{esc(r.get('description') or 'No description provided.')}</div>
+                    {desc_html}
                   </div>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;">
                     {lang_chip or '<span></span>'}
@@ -3086,63 +832,38 @@ def render_home(
             <div class="about-actions about-enter about-enter-3">
               {primary_cta}
               <a class="about-text-link" href="/orgs">Organizations &rarr;</a>
-              <a class="about-text-link" href="/monthly">Repo of the Month &rarr;</a>
+              <a class="about-text-link" href="/search">Code search &rarr;</a>
             </div>
           </section>
 
-          <section class="about-section" aria-label="Product preview">
-            <div class="about-app-frame">
-              <div class="about-app-top">
-                <a href="/AchillesOrg/AUPL" style="font-weight:600;color:var(--text);">AchillesOrg / AUPL</a>
-                <span style="font-family:var(--font-mono);font-size:12px;color:var(--text-muted);">git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git</span>
-              </div>
-              <div class="about-app-body">
-                <div class="about-app-tree">
-                  <div class="about-app-row"><span>compiler/auplc.aupl</span><span>AUPL</span></div>
-                  <div class="about-app-row"><span>bootstrap/stage0-arm64.bits</span><span>AUPL</span></div>
-                  <div class="about-app-row"><span>tests/suite.aupl</span><span>AUPL</span></div>
-                  <div class="about-app-row"><span>bootstrap/seed.sh</span><span>Shell</span></div>
-                </div>
-                <div class="about-app-side">
-                  <div style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">Languages</div>
-                  <div class="about-app-bar">
-                    <span style="width:99.5%;background:#FF5A1F;"></span>
-                    <span style="width:0.5%;background:#89E051;"></span>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:6px;">
-                    <span><span class="lang-dot" style="background:#FF5A1F;display:inline-block;margin-right:6px;"></span>AUPL</span>
-                    <span class="num" style="color:var(--text-secondary);">99.8%</span>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;font-size:12.5px;">
-                    <span><span class="lang-dot" style="background:#89E051;display:inline-block;margin-right:6px;"></span>Shell</span>
-                    <span class="num" style="color:var(--text-secondary);">0.2%</span>
-                  </div>
-                </div>
-              </div>
+          <section class="about-section" aria-label="Active repositories">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+              <h2 class="section-label" style="margin:0;">Public Repositories</h2>
+              <span class="count-badge">{len(ranked)}</span>
             </div>
+            {"".join([
+                '<div class="repo-list">' + "".join(
+                    _render_repo_row(r, show_owner=True, highlight_achilles=highlight_achilles)
+                    for r in ranked[:10]
+                ) + '</div>'
+            ]) if ranked else '<div class="card empty-state">No public repositories hosted yet.</div>'}
           </section>
 
-          <section class="about-section" aria-label="Capabilities">
-            <div class="about-spec-list">
-              <div class="about-spec-row">
-                <div class="about-spec-label">Language detection</div>
-                <p class="about-spec-body">Respects <code>.gitattributes</code> <code>linguist-language</code> rules and counts custom and mainstream languages by actual file bytes.</p>
-              </div>
-              <div class="about-spec-row">
-                <div class="about-spec-label">Two-way GitHub sync</div>
-                <p class="about-spec-body">Sign in with GitHub to mirror your repositories and organizations. Local pushes sync back upstream and GitHub commits pull in automatically.</p>
-              </div>
-              <div class="about-spec-row">
-                <div class="about-spec-label">Editor &amp; terminal</div>
-                <p class="about-spec-body">Commit directly from the split-pane Markdown editor, inspect source files with offline Explain, or work from your shell with <code>git</code> and <code>ah</code>.</p>
-              </div>
-            </div>
-          </section>
-
-          <section class="about-section">
-            {monthly_strip}
-            {top3_html}
-          </section>
+          {"".join([
+              '<section class="about-section" aria-label="Organizations">'
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">'
+              '<h2 class="section-label" style="margin:0;">Organizations</h2>'
+              '<a href="/orgs" style="font-size:12px;color:var(--text-secondary);">All organizations &rarr;</a>'
+              '</div>'
+              '<div style="display:flex;flex-wrap:wrap;gap:8px;">'
+              + "".join(
+                  f'<a class="pill" href="/{quote(o["name"])}" style="padding:6px 12px;font-size:12.5px;color:var(--text);">'
+                  f'{ICON_ORG} <span>{esc(o["name"])}</span>'
+                  f'<span class="num" style="color:var(--text-muted);">{int(o.get("repo_count", 0))}</span></a>'
+                  for o in orgs[:12]
+              )
+              + '</div></section>'
+          ]) if orgs else ''}
         </div>
         """
         return render_page("About", body, user=user, query=query, prefs=prefs, active_nav="about" if about_mode else "home")
@@ -3721,7 +1442,7 @@ def render_owner_profile(
                               </a>
                               {vis}
                             </div>
-                            <div class="org-desc-clamp" style="margin-top:6px;">{esc(r.get('description') or 'No description provided.')}</div>
+                            {f'<div class="org-desc-clamp" style="margin-top:6px;">{esc(r["description"])}</div>' if (r.get("description") or "").strip() else ""}
                           </div>
                           <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text-secondary);">
                             {lang_chip}
@@ -3868,6 +1589,7 @@ def render_repo_tree(
     star_count: int = 0,
     is_starred: bool = False,
     prefs: dict[str, Any] | None = None,
+    can_write: bool = False,
 ) -> str:
     p = normalize_prefs(prefs)
     owner = repo["owner"]
@@ -3894,7 +1616,7 @@ def render_repo_tree(
         <div class="card" style="padding:20px 22px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
             <h2 style="margin:0;font-size:15px;">Quick setup — empty repository</h2>
-            <a class="btn btn-sm btn-primary" href="{base}/new-file/{quote(ref, safe='')}?md=1">{ICON_PLUS} Create README.md</a>
+            <a class="btn btn-sm btn-primary" href="{base}/new-file/{quote(ref, safe='')}?name=README.md">{ICON_PLUS} Create README.md</a>
           </div>
           <p style="color:var(--text-secondary);margin:0 0 14px;font-size:13px;">Push an existing Git repository over Smart HTTP:</p>
           <pre style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px;overflow-x:auto;font-family:var(--font-mono);font-size:12px;margin:0;">git init -b main
@@ -3965,18 +1687,65 @@ git push -u origin main</pre>
         b_lbl = f"{b_cnt} branch" if b_cnt == 1 else f"{b_cnt} branches"
         t_lbl = f"{t_cnt} tag" if t_cnt == 1 else f"{t_cnt} tags"
         ref_q = quote(ref, safe="")
+        sub_suffix = f"/{quote(subpath, safe='/')}" if subpath else ""
+
+        branch_items = "".join(
+            f'<a class="ref-item {"active" if b == ref else ""}" data-ref-name="{esc(b)}" '
+            f'href="{base}/tree/{quote(b, safe="")}{sub_suffix}">'
+            f'<span>{esc(b)}</span>{"<span>✓</span>" if b == ref else ""}</a>'
+            for b in (branches or [ref])
+        )
+        tag_items = (
+            "".join(
+                f'<a class="ref-item {"active" if t == ref else ""}" data-ref-name="{esc(t)}" '
+                f'href="{base}/tree/{quote(t, safe="")}{sub_suffix}">'
+                f'<span>{esc(t)}</span>{"<span>✓</span>" if t == ref else ""}</a>'
+                for t in tags
+            )
+            if tags
+            else '<div style="padding:10px 12px;font-size:12px;color:var(--text-muted);">No tags yet.</div>'
+        )
+        create_branch_form = ""
+        if can_write:
+            create_branch_form = f"""
+            <form class="ref-create-form" method="post" action="{base}/branches">
+              <input type="hidden" name="source_ref" value="{esc(ref)}">
+              <input type="text" name="name" required placeholder="New branch from {esc(ref)}">
+              <button type="submit" class="btn btn-sm btn-primary">Create</button>
+            </form>
+            """
+
+        ref_switcher = f"""
+        <details class="ref-menu">
+          <summary class="btn btn-sm" aria-label="Switch branch or tag">
+            {ICON_BRANCH}
+            <span style="font-family:var(--font-mono);">{esc(ref)}</span>
+            <span style="font-size:10px;color:var(--text-muted);">▾</span>
+          </summary>
+          <div class="ref-popover">
+            <div class="ref-filter-wrap">
+              <input type="search" class="ref-filter" placeholder="Filter branches or tags…" oninput="filterRefList(this)" aria-label="Filter branches or tags">
+            </div>
+            <div class="ref-tabs" role="tablist">
+              <button type="button" class="ref-tab active" data-tab="branches" onclick="switchRefTab(this, 'branches')">Branches ({b_cnt})</button>
+              <button type="button" class="ref-tab" data-tab="tags" onclick="switchRefTab(this, 'tags')">Tags ({t_cnt})</button>
+            </div>
+            <div class="ref-list" data-tab="branches">{branch_items}</div>
+            <div class="ref-list" data-tab="tags" style="display:none;">{tag_items}</div>
+            {create_branch_form}
+          </div>
+        </details>
+        """
 
         main_col = f"""
         <div class="tree-toolbar">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <select class="branch-select" onchange="if(this.value) window.location=this.value;" aria-label="Branch selector">
-              {branch_opts}
-            </select>
+            {ref_switcher}
             <span class="num" style="font-size:12px;color:var(--text-muted);">{b_lbl} · {t_lbl}</span>
             {path_crumb}
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <a class="btn btn-sm" href="{base}/new-file/{ref_q}?md=1">{ICON_PLUS} .md Builder</a>
+            <a class="btn btn-sm" href="{base}/new-file/{ref_q}">{ICON_PLUS} Add file</a>
             <details class="download-menu">
               <summary class="btn btn-sm">{ICON_DOWNLOAD} Download</summary>
               <div class="download-popover">
@@ -4013,11 +1782,62 @@ git push -u origin main</pre>
         </div>
         """
 
+    ref_q_side = quote(ref, safe="")
+    desc_val = (repo.get("description") or "").strip()
+    about_edit_btn = (
+        '<button type="button" class="btn btn-sm btn-ghost" style="padding:2px 6px;font-size:11.5px;" '
+        'onclick="toggleAboutEdit()" aria-label="Edit description">Edit</button>'
+        if can_write
+        else ""
+    )
+    if desc_val:
+        about_desc_html = f'<p id="about-desc-text" style="margin:0;color:var(--text-secondary);font-size:13px;">{esc(desc_val)}</p>'
+    elif can_write:
+        about_desc_html = (
+            '<p id="about-desc-text" style="margin:0;font-size:12.5px;">'
+            '<button type="button" class="btn btn-sm btn-ghost" style="padding:0;color:var(--text-muted);" '
+            'onclick="toggleAboutEdit()">Add description</button></p>'
+        )
+    else:
+        about_desc_html = ""
+
+    about_form_html = ""
+    if can_write:
+        about_form_html = f"""
+        <form id="about-edit-form" method="post" action="{base}/about" style="display:none;margin-top:8px;">
+          <input type="text" name="description" value="{esc(desc_val)}" placeholder="Short repository description" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 8px;color:var(--text);font-size:12.5px;margin-bottom:6px;">
+          <div style="display:flex;gap:6px;">
+            <button type="submit" class="btn btn-sm btn-primary">Save</button>
+            <button type="button" class="btn btn-sm" onclick="toggleAboutEdit()">Cancel</button>
+          </div>
+        </form>
+        """
+
+    about_quick_links: list[str] = []
+    if can_write and not dpl:
+        about_quick_links.append(
+            f'<a href="{base}/new-file/{ref_q_side}?template=license" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);">{ICON_PLUS} Add a license</a>'
+        )
+    if can_write and not readme and not subpath:
+        about_quick_links.append(
+            f'<a href="{base}/new-file/{ref_q_side}?name=README.md" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);">{ICON_PLUS} Add a README</a>'
+        )
+    about_links_html = (
+        '<div style="display:flex;flex-direction:column;gap:5px;margin-top:10px;">' + "".join(about_quick_links) + "</div>"
+        if about_quick_links
+        else ""
+    )
+
     sidebar = f"""
     <aside>
       <div class="sidebar-section">
-        <h3 class="sidebar-title">About</h3>
-        <p style="margin:0;color:var(--text-secondary);font-size:13px;">{esc(repo['description'] or 'No description provided.')}</p>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <h3 class="sidebar-title" style="margin:0;">About</h3>
+          {about_edit_btn}
+        </div>
+        {about_desc_html}
+        {about_form_html}
+        {about_links_html}
       </div>
       <div class="sidebar-section">
         <h3 class="sidebar-title">Languages</h3>
@@ -4049,6 +1869,7 @@ def render_blob_view(
     star_count: int = 0,
     is_starred: bool = False,
     prefs: dict[str, Any] | None = None,
+    can_write: bool = False,
 ) -> str:
     owner = repo["owner"]
     name = repo["name"]
@@ -4084,35 +1905,20 @@ def render_blob_view(
             f"</span>"
         )
 
-    explain_btn = ""
-    explain_drawer = ""
-    if explain_data:
-        explain_btn = '<button type="button" class="btn btn-sm" aria-expanded="false" onclick="toggleExplain(this)">Explain</button>'
-        items_html = "".join(
-            f'<div class="explain-item">'
-            f'<span class="explain-ln">L{item["line"]}</span>'
-            f'<span class="explain-kind">{esc(item["kind"])}</span>'
-            f'<span class="explain-note">{esc(item["explanation"])}</span>'
-            f"</div>"
-            for item in explain_data.get("lines", [])
-        )
-        explain_drawer = f"""
-        <div id="explain-drawer" class="explain-drawer">
-          <div class="explain-inner">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-              <span class="pill">Offline Explain</span>
-              <span style="font-size:12px;color:var(--text-muted);">Deterministic syntax &amp; line explainer</span>
-            </div>
-            <p class="explain-summary">{esc(explain_data['summary'])}</p>
-            <div class="explain-list">{items_html}</div>
-          </div>
-        </div>
-        """
-
     raw_url = f"{base}/raw/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
     edit_url = f"{base}/edit/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    history_url = f"{base}/commits/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    blame_url = f"{base}/blame/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    del_url = f"{base}/delete-file/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
     edit_btn = "" if is_binary else f'<a class="btn btn-sm" href="{edit_url}">{ICON_EDIT} Edit</a>'
+    blame_btn = "" if is_binary else f'<a class="btn btn-sm" href="{blame_url}">Blame</a>'
     copy_blob_btn = "" if is_binary else '<button type="button" class="btn btn-sm" onclick="copyBlobCode(this)">Copy</button>'
+    delete_btn = (
+        f'<form method="post" action="{del_url}" style="margin:0;" onsubmit="return confirm(\'Delete {esc(filepath)}?\');">'
+        '<button type="submit" class="btn btn-sm btn-danger">Delete</button></form>'
+        if can_write
+        else ""
+    )
     if is_binary:
         content_block = f'<div class="empty-state">Binary file ({fmt_size(size_bytes)}). <a href="{raw_url}">Download raw</a></div>'
     else:
@@ -4128,35 +1934,126 @@ def render_blob_view(
           {lang_pill}
           <span class="num">{fmt_size(size_bytes)}</span>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;">
-          {explain_btn}
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
           {copy_blob_btn}
           {edit_btn}
+          <a class="btn btn-sm" href="{history_url}">History</a>
+          {blame_btn}
           <a class="btn btn-sm" href="{raw_url}">Raw</a>
+          {delete_btn}
         </div>
       </div>
-      {explain_drawer}
       {content_block}
     </div>
     """
     return render_page(f"{filepath} · {owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
-def render_diff_html(diff_text: str) -> str:
+_HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def _parse_labels(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    return list(dict.fromkeys(x.strip() for x in str(raw).split(",") if x.strip()))
+
+
+def _render_label_chips(raw: str | None, filter_base_url: str = "", active_label: str = "") -> str:
+    labels = _parse_labels(raw)
+    if not labels:
+        return ""
+    chips: list[str] = []
+    act = active_label.strip().lower()
+    for lbl in labels:
+        cls = "label-chip active" if act and lbl.lower() == act else "label-chip"
+        if filter_base_url:
+            sep = "&" if "?" in filter_base_url else "?"
+            chips.append(f'<a class="{cls}" href="{filter_base_url}{sep}label={quote(lbl)}">{esc(lbl)}</a>')
+        else:
+            chips.append(f'<span class="{cls}">{esc(lbl)}</span>')
+    return " " + " ".join(chips)
+
+
+def render_diff_html(
+    diff_text: str,
+    line_comments: list[dict[str, Any]] | None = None,
+    comment_action: str = "",
+) -> str:
     if not diff_text.strip():
         return '<div class="empty-state">No diff changes.</div>'
-    lines_html = []
+    comments_by_pos: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for c in (line_comments or []):
+        key = (str(c.get("filepath") or ""), int(c.get("line_num") or 0))
+        comments_by_pos.setdefault(key, []).append(c)
+
+    lines_html: list[str] = []
+    current_file = ""
+    new_line = 0
+    form_idx = 0
     for line in diff_text.splitlines():
         cls = "diff-line"
-        if line.startswith("+++") or line.startswith("---"):
+        track_line: int | None = None
+        if line.startswith("+++ "):
             cls += " diff-hunk"
-        elif line.startswith("+"):
-            cls += " diff-add"
-        elif line.startswith("-"):
-            cls += " diff-del"
+            path_part = line[4:].strip()
+            if path_part.startswith("b/"):
+                path_part = path_part[2:]
+            current_file = "" if path_part == "/dev/null" else path_part
+            new_line = 0
+        elif line.startswith("--- "):
+            cls += " diff-hunk"
         elif line.startswith("@@"):
             cls += " diff-hunk"
-        lines_html.append(f'<div class="{cls}">{esc(line)}</div>')
+            m = _HUNK_RE.match(line)
+            if m:
+                new_line = int(m.group(1))
+        elif line.startswith("+"):
+            cls += " diff-add"
+            if current_file and new_line > 0:
+                track_line = new_line
+                new_line += 1
+        elif line.startswith("-"):
+            cls += " diff-del"
+        else:
+            if current_file and new_line > 0 and (line.startswith(" ") or line == ""):
+                track_line = new_line
+                new_line += 1
+
+        if track_line is not None and current_file and comment_action:
+            form_idx += 1
+            fid = f"icf-{form_idx}"
+            lines_html.append(
+                f'<div class="diff-line-wrap">'
+                f'<button type="button" class="diff-comment-btn" data-target="{fid}" '
+                f'onclick="toggleInlineCommentForm(this)" title="Comment on {esc(current_file)}:{track_line}">+</button>'
+                f'<div class="{cls}">{esc(line)}</div>'
+                f'</div>'
+            )
+            lines_html.append(
+                f'<form id="{fid}" class="inline-comment-form" method="post" action="{comment_action}" style="display:none;">'
+                f'<input type="hidden" name="filepath" value="{esc(current_file)}">'
+                f'<input type="hidden" name="line_num" value="{track_line}">'
+                f'<div style="font-size:11.5px;color:var(--text-muted);margin-bottom:6px;font-family:var(--font-mono);">{esc(current_file)}:{track_line}</div>'
+                f'<textarea name="body" required rows="2" placeholder="Leave an inline comment…" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 8px;color:var(--text);font-size:12.5px;margin-bottom:6px;"></textarea>'
+                f'<div style="display:flex;gap:6px;">'
+                f'<button type="submit" class="btn btn-sm btn-primary">Comment</button>'
+                f'<button type="button" class="btn btn-sm" onclick="this.closest(\'form\').style.display=\'none\'">Cancel</button>'
+                f'</div></form>'
+            )
+        else:
+            lines_html.append(f'<div class="{cls}">{esc(line)}</div>')
+
+        if track_line is not None and current_file:
+            for cm in comments_by_pos.get((current_file, track_line), []):
+                lines_html.append(
+                    f'<div class="inline-comment-box" data-filepath="{esc(current_file)}" data-line="{track_line}">'
+                    f'<div class="inline-comment-meta"><strong>{esc(cm.get("author") or "user")}</strong> · '
+                    f'<span style="font-family:var(--font-mono);">{esc(current_file)}:{track_line}</span> · '
+                    f'<span class="num">{esc(str(cm.get("created_at") or "")[:10])}</span></div>'
+                    f'<div class="markdown-body" style="padding:0;">{render_markdown(cm.get("body") or "")}</div>'
+                    f'</div>'
+                )
+
     return f'<div class="diff-block">{"".join(lines_html)}</div>'
 
 
@@ -4167,6 +2064,8 @@ def render_commits_list(
     issue_count: int,
     pr_count: int,
     user: dict[str, Any] | None,
+    filepath: str = "",
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
     sub_header = render_repo_header(repo, "commits", ref, issue_count=issue_count, pr_count=pr_count)
@@ -4183,17 +2082,103 @@ def render_commits_list(
             </div>
             """
         )
+    if filepath:
+        blob_url = f"{base}/blob/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+        heading_html = f'<h1>History for <span style="font-family:var(--font-mono);font-size:15px;">{esc(filepath)}</span></h1>'
+        right_btn = f'<a class="btn btn-sm" href="{blob_url}">View file</a>'
+    else:
+        heading_html = "<h1>Commits</h1>"
+        right_btn = ""
     body = f"""
     <div class="page-toolbar">
       <div class="page-title-row">
-        <h1>Commits</h1>
+        {heading_html}
         <span class="pill" style="font-family:var(--font-mono);">{esc(ref)}</span>
         <span class="count-badge">{len(commits)}</span>
       </div>
+      {right_btn}
     </div>
     <div class="card">{''.join(rows) if rows else '<div class="empty-state">No commits yet.</div>'}</div>
     """
-    return render_page(f"Commits · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header)
+    return render_page(f"Commits · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header, prefs=prefs)
+
+
+def render_blame_view(
+    repo: dict[str, Any],
+    ref: str,
+    filepath: str,
+    blame_rows: list[dict[str, Any]],
+    highlighted_lines: list[str] | None,
+    issue_count: int,
+    pr_count: int,
+    user: dict[str, Any] | None,
+    tag_count: int = 0,
+    star_count: int = 0,
+    is_starred: bool = False,
+    prefs: dict[str, Any] | None = None,
+) -> str:
+    owner = repo["owner"]
+    name = repo["name"]
+    base = f"/{quote(owner)}/{quote(name)}"
+    sub_header = render_repo_header(
+        repo,
+        "code",
+        ref,
+        issue_count=issue_count,
+        pr_count=pr_count,
+        tag_count=tag_count,
+        star_count=star_count,
+        is_starred=is_starred,
+    )
+    blob_url = f"{base}/blob/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    history_url = f"{base}/commits/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+    raw_url = f"{base}/raw/{quote(ref, safe='')}/{quote(filepath, safe='/')}"
+
+    tr_list: list[str] = []
+    prev_sha = None
+    for idx, row in enumerate(blame_rows):
+        sha = row["sha"]
+        is_new_group = sha != prev_sha
+        prev_sha = sha
+        cls = "blame-row blame-group-start" if (is_new_group and idx > 0) else "blame-row"
+        if is_new_group:
+            summary_tip = esc(row.get("summary") or "")
+            meta_cell = (
+                f'<td class="blame-meta" title="{summary_tip}">'
+                f'<a href="{base}/commit/{esc(sha)}">{esc(row["short_sha"])}</a>'
+                f'<span>{esc(row["author"])}</span> · <span class="num">{esc(row["date"])}</span>'
+                f"</td>"
+            )
+        else:
+            meta_cell = '<td class="blame-meta"></td>'
+        code_html = (
+            highlighted_lines[idx]
+            if (highlighted_lines and idx < len(highlighted_lines))
+            else esc(row["code"])
+        )
+        tr_list.append(
+            f'<tr class="{cls}">{meta_cell}<td class="blame-ln">{row["line_num"]}</td>'
+            f'<td class="blame-code">{code_html}</td></tr>'
+        )
+
+    body = f"""
+    <div class="page-toolbar">
+      <div class="page-title-row">
+        <h1>Blame · <span style="font-family:var(--font-mono);font-size:15px;">{esc(filepath)}</span></h1>
+        <span class="pill" style="font-family:var(--font-mono);">{esc(ref)}</span>
+        <span class="count-badge">{len(blame_rows)} lines</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <a class="btn btn-sm" href="{blob_url}">Normal view</a>
+        <a class="btn btn-sm" href="{history_url}">History</a>
+        <a class="btn btn-sm" href="{raw_url}">Raw</a>
+      </div>
+    </div>
+    <div class="card" style="overflow-x:auto;">
+      <table class="blame-table"><tbody>{"".join(tr_list) if tr_list else '<tr><td class="empty-state">Empty file.</td></tr>'}</tbody></table>
+    </div>
+    """
+    return render_page(f"Blame {filepath} · {owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_commit_detail(
@@ -4229,17 +2214,17 @@ def render_issues_list(
     issue_count: int,
     pr_count: int,
     user: dict[str, Any] | None,
+    label_filter: str = "",
+    all_labels: list[str] | None = None,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
     sub_header = render_repo_header(repo, "issues", ref, issue_count=issue_count, pr_count=pr_count)
+    filter_base = f"{base}/issues?state={quote(state_filter)}"
     rows = []
     for iss in issues:
         pill = "pill-open" if iss["state"] == "open" else "pill-closed"
-        labels = "".join(
-            f' <span class="pill">{esc(lbl.strip())}</span>'
-            for lbl in (iss.get("labels") or "").split(",")
-            if lbl.strip()
-        )
+        labels = _render_label_chips(iss.get("labels"), filter_base_url=filter_base, active_label=label_filter)
         rows.append(
             f"""
             <div class="list-row">
@@ -4252,6 +2237,15 @@ def render_issues_list(
             """
         )
 
+    label_bar = ""
+    if all_labels or label_filter:
+        chips = "".join(
+            f'<a class="label-chip {"active" if l.lower() == label_filter.lower() else ""}" href="{filter_base}&label={quote(l)}">{esc(l)}</a>'
+            for l in (all_labels or [])
+        )
+        clear_link = f'<a class="btn btn-sm btn-ghost" href="{filter_base}">Clear label</a>' if label_filter else ""
+        label_bar = f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;"><span style="font-size:12px;color:var(--text-muted);">Labels:</span>{chips}{clear_link}</div>'
+
     new_form = ""
     if user:
         new_form = f"""
@@ -4259,25 +2253,27 @@ def render_issues_list(
           <h3 style="margin:0 0 12px;font-size:14px;">New Issue</h3>
           <form method="post" action="{base}/issues">
             <div class="field"><label>Title</label><input type="text" name="title" required placeholder="Short summary"></div>
-            <div class="field"><label>Labels (comma separated)</label><input type="text" name="labels" placeholder="bug, enhancement"></div>
+            <div class="field"><label>Labels (comma separated)</label><input type="text" name="labels" placeholder="bug, enhancement, docs"></div>
             <div class="field"><label>Description (Markdown)</label><textarea name="body" placeholder="Details..."></textarea></div>
             <button class="btn btn-primary" type="submit">Open issue</button>
           </form>
         </div>
         """
 
+    lbl_q = f"&label={quote(label_filter)}" if label_filter else ""
     body = f"""
     <div class="tree-toolbar">
       <div style="display:flex;gap:6px;">
-        <a class="btn btn-sm {'btn-primary' if state_filter == 'open' else ''}" href="{base}/issues?state=open">Open</a>
-        <a class="btn btn-sm {'btn-primary' if state_filter == 'closed' else ''}" href="{base}/issues?state=closed">Closed</a>
-        <a class="btn btn-sm {'btn-primary' if state_filter == 'all' else ''}" href="{base}/issues?state=all">All</a>
+        <a class="btn btn-sm {'btn-primary' if state_filter == 'open' else ''}" href="{base}/issues?state=open{lbl_q}">Open</a>
+        <a class="btn btn-sm {'btn-primary' if state_filter == 'closed' else ''}" href="{base}/issues?state=closed{lbl_q}">Closed</a>
+        <a class="btn btn-sm {'btn-primary' if state_filter == 'all' else ''}" href="{base}/issues?state=all{lbl_q}">All</a>
       </div>
     </div>
+    {label_bar}
     <div class="card">{''.join(rows) if rows else '<div class="empty-state">No issues match this filter.</div>'}</div>
     {new_form}
     """
-    return render_page(f"Issues · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header)
+    return render_page(f"Issues · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_issue_detail(
@@ -4288,12 +2284,23 @@ def render_issue_detail(
     issue_count: int,
     pr_count: int,
     user: dict[str, Any] | None,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
     sub_header = render_repo_header(repo, "issues", ref, issue_count=issue_count, pr_count=pr_count)
     pill = "pill-open" if issue["state"] == "open" else "pill-closed"
     toggle_state = "closed" if issue["state"] == "open" else "open"
     toggle_label = "Close issue" if issue["state"] == "open" else "Reopen issue"
+    label_chips = _render_label_chips(issue.get("labels"), filter_base_url=f"{base}/issues?state=open")
+
+    labels_editor = ""
+    if user:
+        labels_editor = f"""
+        <form method="post" action="{base}/issues/{issue['number']}/labels" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          <input type="text" name="labels" value="{esc(issue.get('labels') or '')}" placeholder="bug, enhancement" aria-label="Issue labels" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 8px;color:var(--text);font-size:12px;width:240px;">
+          <button type="submit" class="btn btn-sm">Update labels</button>
+        </form>
+        """
 
     comment_cards = "".join(
         f"""
@@ -4326,8 +2333,10 @@ def render_issue_detail(
       <div class="page-title-row">
         <h1>{esc(issue['title'])} <span class="num" style="color:var(--text-muted);font-weight:400;">#{issue['number']}</span></h1>
         <span class="pill {pill}">{esc(issue['state'])}</span>
+        {label_chips}
       </div>
     </div>
+    {labels_editor}
     <div class="card">
       <div class="blob-header">
         <span class="blob-meta"><strong>{esc(issue['author'])}</strong> opened on <span class="num">{esc(issue['created_at'][:10])}</span></span>
@@ -4337,7 +2346,7 @@ def render_issue_detail(
     {comment_cards}
     {reply_box}
     """
-    return render_page(f"Issue #{issue['number']} · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header)
+    return render_page(f"Issue #{issue['number']} · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_prs_list(
@@ -4348,23 +2357,38 @@ def render_prs_list(
     issue_count: int,
     pr_count: int,
     user: dict[str, Any] | None,
+    label_filter: str = "",
+    all_labels: list[str] | None = None,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
     sub_header = render_repo_header(repo, "pulls", ref, issue_count=issue_count, pr_count=pr_count)
     rows = []
     for pr in prs:
         pill = "pill-merged" if pr["state"] == "merged" else ("pill-open" if pr["state"] == "open" else "pill-closed")
+        labels = _render_label_chips(pr.get("labels"), filter_base_url=f"{base}/pulls", active_label=label_filter)
         rows.append(
             f"""
             <div class="list-row">
               <div>
-                <a class="list-title" href="{base}/pulls/{pr['number']}"><span class="num" style="color:var(--text-muted);margin-right:5px;">#{pr['number']}</span>{esc(pr['title'])}</a>
+                <a class="list-title" href="{base}/pulls/{pr['number']}"><span class="num" style="color:var(--text-muted);margin-right:5px;">#{pr['number']}</span>{esc(pr['title'])}</a>{labels}
                 <div class="list-sub"><code>{esc(pr['head_branch'])}</code> &rarr; <code>{esc(pr['base_branch'])}</code> · by {esc(pr['author'])}</div>
               </div>
               <span class="pill {pill}">{esc(pr['state'])}</span>
             </div>
             """
         )
+
+    label_bar = ""
+    if all_labels or label_filter:
+        chips = "".join(
+            f'<a class="label-chip {"active" if l.lower() == label_filter.lower() else ""}" href="{base}/pulls?label={quote(l)}">{esc(l)}</a>'
+            for l in (all_labels or [])
+        )
+        clear_link = f'<a class="btn btn-sm btn-ghost" href="{base}/pulls">Clear label</a>' if label_filter else ""
+        label_bar = f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;"><span style="font-size:12px;color:var(--text-muted);">Labels:</span>{chips}{clear_link}</div>'
+
+    new_pr_btn = f'<a class="btn btn-sm btn-primary" href="{base}/pulls/new">{ICON_PLUS} New pull request</a>' if user else ""
 
     new_pr = ""
     if user and len(branches) >= 1:
@@ -4378,6 +2402,7 @@ def render_prs_list(
               <div class="field"><label>Head branch</label><select name="head_branch">{b_opts}</select></div>
               <div class="field"><label>Base branch</label><select name="base_branch">{b_opts}</select></div>
             </div>
+            <div class="field"><label>Labels (comma separated)</label><input type="text" name="labels" placeholder="feature, bugfix"></div>
             <div class="field"><label>Description</label><textarea name="body" placeholder="Describe your changes..."></textarea></div>
             <button class="btn btn-primary" type="submit">Create Pull Request</button>
           </form>
@@ -4385,10 +2410,96 @@ def render_prs_list(
         """
 
     body = f"""
+    <div class="page-toolbar">
+      <div class="page-title-row">
+        <h1>Pull Requests</h1>
+        <span class="count-badge">{len(prs)}</span>
+      </div>
+      {new_pr_btn}
+    </div>
+    {label_bar}
     <div class="card">{''.join(rows) if rows else '<div class="empty-state">No pull requests yet.</div>'}</div>
     {new_pr}
     """
-    return render_page(f"Pull Requests · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header)
+    return render_page(f"Pull Requests · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header, prefs=prefs)
+
+
+def render_new_pr_page(
+    repo: dict[str, Any],
+    branches: list[str],
+    ref: str,
+    issue_count: int,
+    pr_count: int,
+    user: dict[str, Any] | None,
+    base_branch: str = "",
+    head_branch: str = "",
+    prefs: dict[str, Any] | None = None,
+) -> str:
+    base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
+    sub_header = render_repo_header(repo, "pulls", ref, issue_count=issue_count, pr_count=pr_count)
+    sel_base = base_branch or (ref if ref in branches else (branches[0] if branches else ref))
+    sel_head = head_branch or (next((b for b in branches if b != sel_base), sel_base))
+    base_opts = "".join(f'<option value="{esc(b)}" {"selected" if b == sel_base else ""}>{esc(b)}</option>' for b in branches)
+    head_opts = "".join(f'<option value="{esc(b)}" {"selected" if b == sel_head else ""}>{esc(b)}</option>' for b in branches)
+
+    compare_js = f"""
+    <script>
+    (function() {{
+      const baseSel = document.getElementById('pr-base-branch');
+      const headSel = document.getElementById('pr-head-branch');
+      const statusEl = document.getElementById('pr-compare-status');
+      const diffEl = document.getElementById('pr-compare-diff');
+      function loadCompare() {{
+        if (!baseSel || !headSel || !statusEl || !diffEl) return;
+        const b = encodeURIComponent(baseSel.value);
+        const h = encodeURIComponent(headSel.value);
+        statusEl.textContent = 'Checking mergeability…';
+        fetch('{base}/compare?base=' + b + '&head=' + h + '&format=json')
+          .then(r => r.json())
+          .then(d => {{
+            const cnt = d.commit_count || 0;
+            const st = d.merge_status || 'unknown';
+            if (st === 'clean') {{
+              statusEl.innerHTML = '<span class="compare-status-clean">✓ Able to merge cleanly</span> · <span class="num">' + cnt + ' commit(s)</span>';
+            }} else if (st === 'conflict') {{
+              statusEl.innerHTML = '<span class="compare-status-conflict">✕ Merge conflict detected</span> · <span class="num">' + cnt + ' commit(s)</span>';
+            }} else {{
+              statusEl.innerHTML = '<span class="num">' + cnt + ' commit(s)</span>';
+            }}
+            diffEl.innerHTML = d.diff_html || '<div class="empty-state">No diff changes.</div>';
+          }})
+          .catch(() => {{ statusEl.textContent = ''; }});
+      }}
+      if (baseSel) baseSel.addEventListener('change', loadCompare);
+      if (headSel) headSel.addEventListener('change', loadCompare);
+      loadCompare();
+    }})();
+    </script>
+    """
+
+    body = f"""
+    <div class="page-toolbar">
+      <div class="page-title-row"><h1>Compare &amp; Open Pull Request</h1></div>
+      <a class="btn btn-sm" href="{base}/pulls">Back to PRs</a>
+    </div>
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
+      <form method="post" action="{base}/pulls">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field"><label>Base branch</label><select id="pr-base-branch" name="base_branch">{base_opts}</select></div>
+          <div class="field"><label>Head branch</label><select id="pr-head-branch" name="head_branch">{head_opts}</select></div>
+        </div>
+        <div id="pr-compare-status" style="margin:2px 0 12px;font-size:12.5px;color:var(--text-secondary);"></div>
+        <div class="field"><label>Title</label><input type="text" name="title" required placeholder="PR title"></div>
+        <div class="field"><label>Labels (comma separated)</label><input type="text" name="labels" placeholder="feature, bugfix"></div>
+        <div class="field"><label>Description (Markdown)</label><textarea name="body" placeholder="Describe your changes..."></textarea></div>
+        <button class="btn btn-primary" type="submit">Create Pull Request</button>
+      </form>
+    </div>
+    <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--text-secondary);">Compare preview</h3>
+    <div id="pr-compare-diff" class="card"><div class="empty-state">Loading diff…</div></div>
+    {compare_js}
+    """
+    return render_page(f"New Pull Request · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_pr_detail(
@@ -4400,19 +2511,41 @@ def render_pr_detail(
     pr_count: int,
     user: dict[str, Any] | None,
     flash: str = "",
+    line_comments: list[dict[str, Any]] | None = None,
+    prefs: dict[str, Any] | None = None,
 ) -> str:
     base = f"/{quote(repo['owner'])}/{quote(repo['name'])}"
     sub_header = render_repo_header(repo, "pulls", ref, issue_count=issue_count, pr_count=pr_count)
     pill = "pill-merged" if pr["state"] == "merged" else ("pill-open" if pr["state"] == "open" else "pill-closed")
+    label_chips = _render_label_chips(pr.get("labels"), filter_base_url=f"{base}/pulls")
+
+    merge_status = comparison.get("merge_status", "unknown")
+    merge_badge = ""
+    if pr["state"] == "open":
+        if merge_status == "clean":
+            merge_badge = '<span class="compare-status-clean" style="margin-right:10px;">✓ Clean merge</span>'
+        elif merge_status == "conflict":
+            merge_badge = '<span class="compare-status-conflict" style="margin-right:10px;">✕ Conflicts</span>'
 
     actions = ""
     if user and pr["state"] == "open":
         actions = f"""
+        {merge_badge}
         <form method="post" action="{base}/pulls/{pr['number']}/merge" style="display:inline;">
           <button class="btn btn-primary" type="submit">Merge Pull Request</button>
         </form>
         """
 
+    labels_editor = ""
+    if user:
+        labels_editor = f"""
+        <form method="post" action="{base}/pulls/{pr['number']}/labels" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          <input type="text" name="labels" value="{esc(pr.get('labels') or '')}" placeholder="feature, bugfix" aria-label="Pull request labels" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm);padding:4px 8px;color:var(--text);font-size:12px;width:240px;">
+          <button type="submit" class="btn btn-sm">Update labels</button>
+        </form>
+        """
+
+    comment_action = f"{base}/pulls/{pr['number']}/line-comment" if user else ""
     flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
     body = f"""
     {flash_html}
@@ -4421,6 +2554,7 @@ def render_pr_detail(
         <div class="page-title-row">
           <h1>{esc(pr['title'])} <span class="num" style="color:var(--text-muted);font-weight:400;">#{pr['number']}</span></h1>
           <span class="pill {pill}">{esc(pr['state'])}</span>
+          {label_chips}
         </div>
         <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">
           <code>{esc(pr['head_branch'])}</code> &rarr; <code>{esc(pr['base_branch'])}</code> · by {esc(pr['author'])}
@@ -4428,13 +2562,14 @@ def render_pr_detail(
       </div>
       <div>{actions}</div>
     </div>
+    {labels_editor}
     <div class="card" style="margin-bottom:14px;">
       <div class="markdown-body">{render_markdown(pr['body'] or '_No description provided._')}</div>
     </div>
     <h3 class="num" style="margin:0 0 8px;font-size:13.5px;color:var(--text-secondary);">Diff ({len(comparison.get('commits', []))} commit(s))</h3>
-    <div class="card">{render_diff_html(comparison.get('diff', ''))}</div>
+    <div class="card">{render_diff_html(comparison.get('diff', ''), line_comments=line_comments, comment_action=comment_action)}</div>
     """
-    return render_page(f"PR #{pr['number']} · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header)
+    return render_page(f"PR #{pr['number']} · {repo['owner']}/{repo['name']}", body, user=user, sub_header=sub_header, prefs=prefs)
 
 
 def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
@@ -4631,8 +2766,7 @@ def render_new_repo_page(orgs: list[dict[str, Any]], user: dict[str, Any], error
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
     body = f"""
     <div class="card form-card">
-      <h2 style="margin:0 0 4px;font-size:16px;">Create a new repository</h2>
-      <p style="margin:0 0 16px;color:var(--text-secondary);font-size:13px;">Initialize a bare Git repository hosted on AchillesHub.</p>
+      <h2 style="margin:0 0 14px;font-size:16px;">Create a new repository</h2>
       {err_html}
       <form method="post" action="/new">
         <div class="field"><label>Owner</label><select name="owner">{owner_opts}</select></div>
