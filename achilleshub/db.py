@@ -30,6 +30,12 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin INTEGER NOT NULL DEFAULT 0,
     bio TEXT NOT NULL DEFAULT '',
     avatar_url TEXT NOT NULL DEFAULT '',
+    pronouns TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    company TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    social_links TEXT NOT NULL DEFAULT '',
+    status_text TEXT NOT NULL DEFAULT '',
     github_login TEXT NOT NULL DEFAULT '',
     github_token TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
@@ -149,6 +155,13 @@ CREATE TABLE IF NOT EXISTS user_follows (
     created_at TEXT NOT NULL,
     UNIQUE(follower_id, following_id)
 );
+
+CREATE TABLE IF NOT EXISTS pinned_repos (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    repo_id INTEGER NOT NULL REFERENCES repos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(user_id, repo_id)
+);
 """
 
 
@@ -186,6 +199,12 @@ class Database:
                     [
                         ("display_name", "TEXT NOT NULL DEFAULT ''"),
                         ("avatar_url", "TEXT NOT NULL DEFAULT ''"),
+                        ("pronouns", "TEXT NOT NULL DEFAULT ''"),
+                        ("website", "TEXT NOT NULL DEFAULT ''"),
+                        ("company", "TEXT NOT NULL DEFAULT ''"),
+                        ("location", "TEXT NOT NULL DEFAULT ''"),
+                        ("social_links", "TEXT NOT NULL DEFAULT ''"),
+                        ("status_text", "TEXT NOT NULL DEFAULT ''"),
                         ("github_login", "TEXT NOT NULL DEFAULT ''"),
                         ("github_token", "TEXT NOT NULL DEFAULT ''"),
                     ],
@@ -389,22 +408,33 @@ class Database:
     def update_user_profile(
         self,
         user_id: int,
-        *,
         display_name: str | None = None,
-        avatar_url: str | None = None,
         bio: str | None = None,
+        avatar_url: str | None = None,
+        pronouns: str | None = None,
+        website: str | None = None,
+        company: str | None = None,
+        location: str | None = None,
+        social_links: str | None = None,
+        status_text: str | None = None,
     ) -> dict[str, Any] | None:
         sets: list[str] = []
         params: list[Any] = []
-        if display_name is not None:
-            sets.append("display_name = ?")
-            params.append(display_name)
-        if avatar_url is not None:
-            sets.append("avatar_url = ?")
-            params.append(avatar_url)
-        if bio is not None:
-            sets.append("bio = ?")
-            params.append(bio)
+        fields = [
+            ("display_name", display_name),
+            ("bio", bio),
+            ("avatar_url", avatar_url),
+            ("pronouns", pronouns),
+            ("website", website),
+            ("company", company),
+            ("location", location),
+            ("social_links", social_links),
+            ("status_text", status_text),
+        ]
+        for col, val in fields:
+            if val is not None:
+                sets.append(f"{col} = ?")
+                params.append(val)
         if not sets:
             return self.get_user_by_id(user_id)
         params.append(user_id)
@@ -689,6 +719,59 @@ class Database:
         rows = self._fetchall("SELECT repo_id, COUNT(*) AS c FROM stars GROUP BY repo_id")
         return {int(r["repo_id"]): int(r["c"]) for r in rows}
 
+    def list_starred_repos(self, user_id: int, include_private: bool = False) -> list[dict[str, Any]]:
+        vis_clause = "" if include_private else "AND r.is_private = 0"
+        return self._fetchall(
+            f"""
+            SELECT r.* FROM stars s
+            JOIN repos r ON r.id = s.repo_id
+            WHERE s.user_id = ? {vis_clause}
+            ORDER BY s.created_at DESC, r.id DESC
+            """,
+            (user_id,),
+        )
+
+    # ---- Pinned Repositories ----
+
+    def list_pinned_repos(self, user_id: int, include_private: bool = False) -> list[dict[str, Any]]:
+        vis_clause = "" if include_private else "AND r.is_private = 0"
+        return self._fetchall(
+            f"""
+            SELECT r.* FROM pinned_repos p
+            JOIN repos r ON r.id = p.repo_id
+            WHERE p.user_id = ? {vis_clause}
+            ORDER BY p.position ASC, r.id ASC
+            """,
+            (user_id,),
+        )
+
+    def set_pinned_repos(self, user_id: int, repo_ids: list[int]) -> list[int]:
+        deduped: list[int] = []
+        seen: set[int] = set()
+        for rid in repo_ids:
+            try:
+                ival = int(rid)
+            except (TypeError, ValueError):
+                continue
+            if ival not in seen:
+                seen.add(ival)
+                deduped.append(ival)
+            if len(deduped) >= 6:
+                break
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute("DELETE FROM pinned_repos WHERE user_id = ?", (user_id,))
+                for pos, rid in enumerate(deduped):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO pinned_repos (user_id, repo_id, position) VALUES (?, ?, ?)",
+                        (user_id, rid, pos),
+                    )
+                conn.commit()
+                return deduped
+            finally:
+                conn.close()
+
     # ---- Follows (Orgs & Users) ----
 
     def follow_org(self, user_id: int, org_id: int) -> None:
@@ -865,6 +948,9 @@ class Database:
             "SELECT * FROM repos WHERE owner = ? COLLATE NOCASE AND name = ? COLLATE NOCASE",
             (owner, name),
         )
+
+    def get_repo_by_id(self, repo_id: int) -> dict[str, Any] | None:
+        return self._fetchone("SELECT * FROM repos WHERE id = ?", (repo_id,))
 
     def update_repo_default_branch(self, repo_id: int, default_branch: str) -> None:
         with self._lock:

@@ -1112,6 +1112,119 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertEqual(st, 303)
         self.assertTrue(hdrs.get("Location", "").startswith("/devuser?flash="), hdrs.get("Location"))
 
+    def test_profile_editing_pins_stars_dropdown_and_heatmap(self) -> None:
+        db = self.server.app.db
+        hdr = self._auth_header()
+
+        # 1. GET /settings/profile & POST /settings/profile
+        st, _, prof_form = self._http("/settings/profile", headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("Public Profile", prof_form)
+        self.assertIn("avatar-preview-box", prof_form)
+
+        form_bytes = urllib.parse.urlencode(
+            {
+                "display_name": "Alice Builder",
+                "bio": "Systems programmer & compiler author",
+                "pronouns": "she/her",
+                "status_text": "Building AchillesHub",
+                "website": "https://alice.dev",
+                "company": "Achilles Labs",
+                "location": "Brisbane, AU",
+                "social_links": "https://github.com/alice\nhttps://x.com/alice",
+                "avatar_url": "https://example.com/alice.png",
+            }
+        ).encode("utf-8")
+        st, hdrs, _ = self._http(
+            "/settings/profile",
+            method="POST",
+            headers={**hdr, "Content-Type": "application/x-www-form-urlencoded"},
+            data=form_bytes,
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertIn("/settings/profile?flash=", hdrs.get("Location", ""))
+
+        # Verify profile page renders all fields, Edit profile button, avatar dropdown, and heatmap
+        st, _, prof_html = self._http("/alice", headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("Alice Builder", prof_html)
+        self.assertIn("Systems programmer &amp; compiler author", prof_html)
+        self.assertIn("she/her", prof_html)
+        self.assertIn("Building AchillesHub", prof_html)
+        self.assertIn("alice.dev", prof_html)
+        self.assertIn("Achilles Labs", prof_html)
+        self.assertIn("Brisbane, AU", prof_html)
+        self.assertIn("github.com/alice", prof_html)
+        self.assertIn("Edit profile", prof_html)
+        self.assertIn("Customize your pins", prof_html)
+        # Avatar dropdown menu in topbar
+        self.assertIn("avatar-menu", prof_html)
+        self.assertIn("avatar-popover", prof_html)
+        self.assertIn("/settings/pins", prof_html)
+        # Contribution heatmap CSS & structure (column flow, month labels, weekday labels, tooltips)
+        self.assertIn("grid-auto-flow: column;", prof_html)
+        self.assertIn("contrib-months", prof_html)
+        self.assertIn("contrib-weekdays", prof_html)
+        self.assertIn("<span>Mon</span>", prof_html)
+        self.assertIn("<span>Wed</span>", prof_html)
+        self.assertIn("<span>Fri</span>", prof_html)
+        self.assertIn("No contributions on ", prof_html)
+
+        # 2. Customize Pinned Repositories (including cross-org repo)
+        org_repo = db.create_repo("kilnorg", "Glaze-mobile", description="Mobile shell for Kiln")
+        create_bare_repo(self.data_dir, "kilnorg", "Glaze-mobile")
+        own_repo = db.create_repo("alice", "alice-kernel", description="Personal microkernel")
+        create_bare_repo(self.data_dir, "alice", "alice-kernel")
+
+        # Add a commit by alice inside kilnorg/Glaze-mobile and verify org-repo commit shows in alice's heatmap
+        from achilleshub.git_ops import commit_file_to_bare_repo
+
+        ok, _ = commit_file_to_bare_repo(
+            repo_disk_path(self.data_dir, "kilnorg", "Glaze-mobile"),
+            "main",
+            "README.md",
+            b"# Glaze Mobile\n",
+            "Initial commit",
+            "Alice Builder",
+            "alice@example.com",
+        )
+        self.assertTrue(ok)
+
+        st, _, pins_page = self._http("/settings/pins", headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("kilnorg", pins_page)
+        self.assertIn("Glaze-mobile", pins_page)
+        self.assertIn("0 / 6 selected", pins_page)
+
+        # POST multi-value repo_id form (own repo + cross-org repo)
+        body = f"repo_id={org_repo['id']}&repo_id={own_repo['id']}".encode("utf-8")
+        st, hdrs, _ = self._http(
+            "/settings/pins",
+            method="POST",
+            headers={**hdr, "Content-Type": "application/x-www-form-urlencoded"},
+            data=body,
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertIn("/settings/pins?flash=", hdrs.get("Location", ""))
+
+        st, _, prof_after = self._http("/alice", headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("Glaze-mobile", prof_after)
+        self.assertIn("kilnorg/", prof_after)
+        self.assertIn("alice-kernel", prof_after)
+        # Org commit authored by Alice Builder is counted in heatmap
+        self.assertIn("1 contribution in the last year", prof_after)
+
+        # 3. Stars tab (/<username>?tab=stars)
+        alice_user = db.get_user_by_username("alice")
+        db.toggle_star(alice_user["id"], org_repo["id"])
+        st, _, stars_html = self._http("/alice?tab=stars", headers=hdr)
+        self.assertEqual(st, 200)
+        self.assertIn("Glaze-mobile", stars_html)
+        self.assertNotIn('class="contrib-grid"', stars_html)
+
 
 class TestAhTUIAndNonTTY(unittest.TestCase):
     def test_tui_state_navigation_filter_and_modes(self) -> None:

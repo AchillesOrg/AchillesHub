@@ -101,6 +101,8 @@ from .templates_extra import (
     render_new_org_page,
     render_org_settings_page,
     render_orgs_list,
+    render_pins_settings_page,
+    render_profile_settings_page,
     render_releases_page,
     render_repo_settings_page,
     render_search_page,
@@ -263,6 +265,10 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         raw = self._read_body().decode("utf-8", errors="replace")
         parsed = parse_qs(raw, keep_blank_values=True)
         return {k: v[0] if v else "" for k, v in parsed.items()}
+
+    def _parse_form_multi(self) -> dict[str, list[str]]:
+        raw = self._read_body().decode("utf-8", errors="replace")
+        return parse_qs(raw, keep_blank_values=True)
 
     def _send_bytes(
         self,
@@ -539,6 +545,60 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if path == "/settings":
             saved = (qs.get("saved") or [""])[0] == "1"
             self._send_html(render_settings_page(user=user, highlight_achilles=highlight_achilles, saved=saved, prefs=prefs))
+            return
+
+        if path == "/settings/profile":
+            if not user:
+                self._redirect("/login")
+                return
+            self._send_html(
+                render_profile_settings_page(
+                    user=user,
+                    flash=(qs.get("flash") or [""])[0],
+                    error=(qs.get("error") or [""])[0],
+                    prefs=prefs,
+                )
+            )
+            return
+
+        if path == "/settings/pins":
+            if not user:
+                self._redirect("/login")
+                return
+            candidates: list[dict[str, Any]] = []
+            seen_ids: set[int] = set()
+            for r in self.db.list_repos(owner=user["username"], include_private=True):
+                rid = int(r["id"])
+                if rid not in seen_ids:
+                    seen_ids.add(rid)
+                    candidates.append(r)
+            # Include public repos from organizations (followed orgs first, then remaining orgs)
+            followed = self.db.list_followed_orgs(user["id"])
+            all_orgs = self.db.list_orgs()
+            org_names_ordered: list[str] = []
+            seen_orgs: set[str] = set()
+            for o in [*followed, *all_orgs]:
+                key = o["name"].lower()
+                if key not in seen_orgs:
+                    seen_orgs.add(key)
+                    org_names_ordered.append(o["name"])
+            for oname in org_names_ordered:
+                for r in self.db.list_repos(owner=oname, include_private=False):
+                    rid = int(r["id"])
+                    if rid not in seen_ids:
+                        seen_ids.add(rid)
+                        candidates.append(r)
+            pinned_ids = [int(r["id"]) for r in self.db.list_pinned_repos(user["id"], include_private=True)]
+            self._send_html(
+                render_pins_settings_page(
+                    user=user,
+                    candidate_repos=candidates,
+                    pinned_ids=pinned_ids,
+                    flash=(qs.get("flash") or [""])[0],
+                    error=(qs.get("error") or [""])[0],
+                    prefs=prefs,
+                )
+            )
             return
 
         if path == "/settings/github":
@@ -1109,6 +1169,74 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/settings/profile":
+            if not user:
+                self._redirect("/login")
+                return
+            form = self._parse_form()
+            display_name = form.get("display_name", "").strip()[:120]
+            bio = form.get("bio", "").strip()[:500]
+            avatar_url = form.get("avatar_url", "").strip()[:500]
+            if avatar_url.lower().startswith(("javascript:", "data:", "vbscript:")):
+                avatar_url = ""
+            pronouns = form.get("pronouns", "").strip()[:40]
+            website = form.get("website", "").strip()[:240]
+            if website.lower().startswith(("javascript:", "data:", "vbscript:")):
+                website = ""
+            company = form.get("company", "").strip()[:100]
+            location = form.get("location", "").strip()[:100]
+            raw_social = form.get("social_links", "")
+            clean_social = "\n".join(
+                ln.strip()
+                for ln in raw_social.splitlines()
+                if ln.strip() and not ln.strip().lower().startswith(("javascript:", "data:", "vbscript:"))
+            )[:1200]
+            status_text = form.get("status_text", "").strip()[:100]
+            self.db.update_user_profile(
+                user["id"],
+                display_name=display_name,
+                bio=bio,
+                avatar_url=avatar_url,
+                pronouns=pronouns,
+                website=website,
+                company=company,
+                location=location,
+                social_links=clean_social,
+                status_text=status_text,
+            )
+            self._redirect("/settings/profile?flash=" + quote("Profile updated."))
+            return
+
+        if path == "/settings/pins":
+            if not user:
+                self._redirect("/login")
+                return
+            form_multi = self._parse_form_multi()
+            raw_ids: list[str] = list(form_multi.get("repo_id", []))
+            for csv_val in form_multi.get("repo_ids", []):
+                raw_ids.extend([p.strip() for p in csv_val.split(",") if p.strip()])
+            valid_ids: list[int] = []
+            seen: set[int] = set()
+            for raw_id in raw_ids:
+                try:
+                    rid = int(raw_id)
+                except ValueError:
+                    continue
+                if rid in seen:
+                    continue
+                repo_row = self.db.get_repo_by_id(rid)
+                if not repo_row:
+                    continue
+                if repo_row["is_private"] and repo_row["owner"].lower() != user["username"].lower() and not user.get("is_admin"):
+                    continue
+                seen.add(rid)
+                valid_ids.append(rid)
+                if len(valid_ids) >= 6:
+                    break
+            self.db.set_pinned_repos(user["id"], valid_ids)
+            self._redirect("/settings/pins?flash=" + quote("Pinned repositories updated."))
+            return
+
         if path == "/auth/github-token":
             form = self._parse_form()
             gh_tok = form.get("github_token", "").strip()
@@ -1505,6 +1633,8 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                             pass
 
         is_org = org is not None
+        pinned_repos: list[dict[str, Any]] = []
+        starred_repos: list[dict[str, Any]] = []
         if is_org:
             is_following = self.db.is_following_org(user["id"] if user else None, org["id"])
             follower_count = self.db.count_org_followers(org["id"])
@@ -1516,13 +1646,39 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             follower_count = self.db.count_user_followers(acct["id"])
             following_count = self.db.count_user_following(acct["id"])
             followed_orgs = self.db.list_followed_orgs(acct["id"], include_private_counts=user is not None)
+            pinned_repos = self._enrich_repos(self.db.list_pinned_repos(acct["id"], include_private=user is not None))
+            starred_repos = self._enrich_repos(self.db.list_starred_repos(acct["id"], include_private=user is not None))
             contributions = {}
-            if tab != "repositories":
-                since_dt = (datetime.now(timezone.utc) - timedelta(days=365)).strftime("%Y-%m-%d")
+            if tab not in ("repositories", "stars"):
+                since_dt = (datetime.now(timezone.utc) - timedelta(days=372)).strftime("%Y-%m-%d")
+                seen_shas: set[str] = set()
+                # Scan all of the user's own repositories
                 for r in repos:
                     rpath = repo_disk_path(self.app.data_dir, r["owner"], r["name"])
-                    for d, cnt in collect_commit_dates(rpath, since_dt).items():
+                    for d, cnt in collect_commit_dates(rpath, since_dt, seen_shas=seen_shas).items():
                         contributions[d] = contributions.get(d, 0) + cnt
+                # Also scan organization repositories, filtering by author name/email/github_login/username
+                author_patterns = [
+                    p
+                    for p in (
+                        acct.get("username"),
+                        acct.get("display_name"),
+                        acct.get("email"),
+                        acct.get("github_login"),
+                    )
+                    if p and str(p).strip()
+                ]
+                if author_patterns:
+                    for o in self.db.list_orgs():
+                        for orp in self.db.list_repos(owner=o["name"], include_private=user is not None):
+                            rpath = repo_disk_path(self.app.data_dir, orp["owner"], orp["name"])
+                            for d, cnt in collect_commit_dates(
+                                rpath,
+                                since_dt,
+                                author_patterns=author_patterns,
+                                seen_shas=seen_shas,
+                            ).items():
+                                contributions[d] = contributions.get(d, 0) + cnt
 
         self._send_html(
             render_owner_profile(
@@ -1543,6 +1699,8 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 followed_orgs=followed_orgs,
                 contributions=contributions,
                 active_tab=tab,
+                pinned_repos=pinned_repos,
+                starred_repos=starred_repos,
             )
         )
 

@@ -292,18 +292,52 @@ def list_commits(repo_path: str, ref: str, limit: int = 30) -> list[dict[str, An
     return commits
 
 
-def collect_commit_dates(repo_path: str, since_date: str) -> dict[str, int]:
-    """Return a {YYYY-MM-DD: count} map of commits in `repo_path` on or after `since_date`."""
+def collect_commit_dates(
+    repo_path: str,
+    since_date: str,
+    author_patterns: list[str] | None = None,
+    seen_shas: set[str] | None = None,
+) -> dict[str, int]:
+    """Return a {YYYY-MM-DD: count} map of commits in `repo_path` on or after `since_date`.
+
+    Deduplicates commits by SHA (within this call and across calls if `seen_shas` is supplied).
+    If `author_patterns` is provided, only commits whose author name or email matches any pattern
+    case-insensitively are counted.
+    """
     if not os.path.isdir(repo_path) or is_empty_repo(repo_path):
         return {}
-    proc = _run_git(repo_path, ["log", "--all", f"--since={since_date}", "--format=%cs"])
+    proc = _run_git(repo_path, ["log", "--all", f"--since={since_date}", "--format=%H%x1f%cs%x1f%an%x1f%ae"])
     if proc.returncode != 0:
         return {}
+    patterns = [p.strip().lower() for p in (author_patterns or []) if p and p.strip()]
+    local_seen = seen_shas if seen_shas is not None else set()
     counts: dict[str, int] = {}
     for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
-        d = line.strip()
-        if len(d) == 10 and d[4] == "-" and d[7] == "-":
-            counts[d] = counts.get(d, 0) + 1
+        parts = line.split("\x1f")
+        if len(parts) < 2:
+            continue
+        sha = parts[0].strip()
+        d = parts[1].strip()
+        if not sha or sha in local_seen:
+            continue
+        if len(d) != 10 or d[4] != "-" or d[7] != "-":
+            continue
+        if patterns:
+            an = parts[2].strip().lower() if len(parts) > 2 else ""
+            ae = parts[3].strip().lower() if len(parts) > 3 else ""
+            matched = False
+            for pat in patterns:
+                if len(pat) == 1:
+                    if an == pat or ae == pat:
+                        matched = True
+                        break
+                elif pat in an or pat in ae:
+                    matched = True
+                    break
+            if not matched:
+                continue
+        local_seen.add(sha)
+        counts[d] = counts.get(d, 0) + 1
     return counts
 
 

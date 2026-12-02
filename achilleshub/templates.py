@@ -191,6 +191,56 @@ ICON_GITHUB = (
     '<path d="M8 1.2a6.8 6.8 0 0 0-2.15 13.25c.34.06.46-.15.46-.33v-1.15c-1.88.41-2.28-.9-2.28-.9-.3-.78-.75-.99-.75-.99-.62-.42.05-.41.05-.41.68.05 1.04.7 1.04.7.6 1.04 1.59.74 1.98.56.06-.44.24-.74.43-.91-1.5-.17-3.08-.75-3.08-3.34 0-.74.26-1.34.7-1.81-.07-.17-.3-.86.07-1.79 0 0 .57-.18 1.87.7a6.5 6.5 0 0 1 3.4 0c1.3-.88 1.87-.7 1.87-.7.37.93.14 1.62.07 1.79.44.47.7 1.07.7 1.81 0 2.6-1.58 3.17-3.09 3.33.24.21.46.63.46 1.27v1.88c0 .18.12.4.47.33A6.8 6.8 0 0 0 8 1.2Z"/>'
     "</svg>"
 )
+ICON_COMPANY = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<rect x="2.25" y="2.5" width="7" height="11" rx="1"/>'
+    '<path d="M9.25 6.5h4.5v7h-4.5M4.75 5.25h2M4.75 7.75h2M4.75 10.25h2M11.25 9h1"/>'
+    "</svg>"
+)
+ICON_LOCATION = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M8 14s4.5-4.1 4.5-7.5a4.5 4.5 0 1 0-9 0C3.5 9.9 8 14 8 14Z"/>'
+    '<circle cx="8" cy="6.5" r="1.5"/>'
+    "</svg>"
+)
+ICON_LINK = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M6.75 9.25l2.5-2.5M9.5 3.75l1.25-1.25a2.12 2.12 0 0 1 3 3L12.5 6.75M6.5 12.25L5.25 13.5a2.12 2.12 0 0 1-3-3L3.5 9.25"/>'
+    "</svg>"
+)
+ICON_PIN = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M9.75 2.5l3.75 3.75-1.5 1.5-.75-.25-2.5 2.5.25 1.75-1.25 1.25-2.5-2.5L2.5 13.5l3-2.75-2.5-2.5L4.25 7l1.75.25 2.5-2.5-.25-.75 1.5-1.5Z"/>'
+    "</svg>"
+)
+ICON_USER = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="8" cy="5.25" r="2.75"/><path d="M2.75 13.5c0-2.5 2.35-4 5.25-4s5.25 1.5 5.25 4"/>'
+    "</svg>"
+)
+ICON_LOGOUT = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6M10.5 11l3-3-3-3M13.5 8H6.5"/>'
+    "</svg>"
+)
+ICON_STATUS = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.75" fill="currentColor" stroke="none"/>'
+    "</svg>"
+)
+ICON_KEY = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+    'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<circle cx="5.25" cy="8" r="2.75"/><path d="M8 8h5.5M11.5 8v2M13.5 8v1.5"/>'
+    "</svg>"
+)
 
 DEFAULT_PREFS: dict[str, Any] = {
     "theme": "dark",
@@ -1459,6 +1509,61 @@ body.sidebar-open .sidebar-backdrop {
 }
 .pinned-card:hover { border-color: var(--border-strong); background: var(--elevated); }
 
+.pinned-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.pinned-header .section-label { margin: 0; }
+.pinned-customize-link {
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: color 150ms var(--ease);
+}
+.pinned-customize-link:hover { color: var(--text); text-decoration: none; }
+
+.profile-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+.profile-status svg { flex-shrink: 0; color: var(--text-muted); }
+.profile-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.profile-meta-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.profile-meta-item svg { flex-shrink: 0; color: var(--text-muted); }
+.profile-meta-item a {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-meta-item a:hover { color: var(--text); }
+.profile-meta-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Contributions Heatmap */
 .contrib-card {
   padding: 14px 16px;
@@ -1467,13 +1572,44 @@ body.sidebar-open .sidebar-backdrop {
   border-radius: var(--radius);
 }
 .contrib-scroll { overflow-x: auto; padding-bottom: 4px; }
-.contrib-grid {
-  display: inline-flex;
+.contrib-wrap { display: inline-block; }
+.contrib-months {
+  display: grid;
+  grid-template-columns: repeat(53, 11px);
   gap: 3px;
+  margin-left: 32px;
+  margin-bottom: 5px;
+  font-size: 10.5px;
+  line-height: 12px;
+  color: var(--text-muted);
+  user-select: none;
 }
-.contrib-col {
+.contrib-month-lbl {
+  white-space: nowrap;
+  overflow: visible;
+}
+.contrib-body {
   display: flex;
-  flex-direction: column;
+  align-items: flex-start;
+}
+.contrib-weekdays {
+  display: grid;
+  grid-template-rows: repeat(7, 11px);
+  gap: 3px;
+  width: 26px;
+  margin-right: 6px;
+  font-size: 10px;
+  line-height: 11px;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+  flex-shrink: 0;
+}
+.contrib-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 11px);
+  grid-auto-columns: 11px;
   gap: 3px;
 }
 .contrib-cell {
@@ -1482,6 +1618,11 @@ body.sidebar-open .sidebar-backdrop {
   border-radius: 2px;
   background: var(--elevated);
   border: 1px solid rgba(128, 128, 128, 0.08);
+  display: block;
+}
+.contrib-cell.contrib-future {
+  visibility: hidden;
+  pointer-events: none;
 }
 .contrib-l1 { background: #14532d; border-color: rgba(34, 197, 94, 0.25); }
 .contrib-l2 { background: #15803d; border-color: rgba(34, 197, 94, 0.35); }
@@ -1563,6 +1704,165 @@ body.sidebar-open .sidebar-backdrop {
   font-size: 11px;
   font-weight: 600;
   color: var(--text);
+}
+
+/* Top-Right Avatar Dropdown Menu */
+.avatar-menu { position: relative; display: inline-flex; align-items: center; }
+.avatar-trigger {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--elevated);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+}
+.avatar-trigger:hover, .avatar-menu.open .avatar-trigger {
+  border-color: var(--text-secondary);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.06);
+}
+.avatar-trigger img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.avatar-popover {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 232px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 4px;
+  z-index: 60;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+.avatar-menu.open .avatar-popover { display: block; }
+.avatar-popover-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.avatar-popover-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.avatar-popover-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-popover-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.avatar-popover-handle {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.avatar-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 120ms var(--ease);
+}
+.avatar-popover-item svg { color: var(--text-muted); flex-shrink: 0; }
+.avatar-popover-item:hover { background: var(--elevated); text-decoration: none; color: var(--text); }
+.avatar-popover-item:hover svg { color: var(--text); }
+.avatar-popover-divider { height: 1px; background: var(--border); margin: 4px 0; }
+
+/* Profile Settings & Pin Customizer */
+.profile-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 720px) {
+  .profile-settings-grid { grid-template-columns: 1fr; }
+}
+.profile-preview-card {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.profile-preview-avatar {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+}
+.profile-preview-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pin-check-list { display: flex; flex-direction: column; }
+.pin-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 120ms var(--ease);
+}
+.pin-check-item:first-child { border-top: none; }
+.pin-check-item:hover { background: var(--elevated); }
+.pin-check-item input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--text);
+  cursor: pointer;
 }
 
 /* Org description 2-line clamp */
@@ -1837,8 +2137,44 @@ function closeSidebar() {
   document.body.classList.remove('sidebar-open');
 }
 
+function toggleAvatarMenu(btn) {
+  const menu = btn.closest('.avatar-menu');
+  if (!menu) return;
+  const isOpen = menu.classList.toggle('open');
+  btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+}
+
+function closeAvatarMenus() {
+  document.querySelectorAll('.avatar-menu.open').forEach(function(m) {
+    m.classList.remove('open');
+    const btn = m.querySelector('.avatar-trigger');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  });
+  document.querySelectorAll('details.download-menu[open]').forEach(function(d) {
+    d.removeAttribute('open');
+  });
+}
+
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.avatar-menu')) {
+    document.querySelectorAll('.avatar-menu.open').forEach(function(m) {
+      m.classList.remove('open');
+      const btn = m.querySelector('.avatar-trigger');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    });
+  }
+  if (!e.target.closest('details.download-menu')) {
+    document.querySelectorAll('details.download-menu[open]').forEach(function(d) {
+      d.removeAttribute('open');
+    });
+  }
+});
+
 document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape') closeSidebar();
+  if (e.key === 'Escape') {
+    closeSidebar();
+    closeAvatarMenus();
+  }
 });
 """
 
@@ -1894,22 +2230,48 @@ def render_page(
     """
 
     if user:
-        initial = esc((user["username"][:1] or "U").upper())
+        uname = user["username"]
+        disp = (user.get("display_name") or "").strip() or uname
+        initial = esc((uname[:1] or "U").upper())
         avatar_url = (user.get("avatar_url") or "").strip()
-        dot_inner = (
-            f'<img src="{esc(avatar_url)}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;">'
+        avatar_inner = (
+            f'<img src="{esc(avatar_url)}" alt="{esc(uname)}">'
             if avatar_url
             else initial
         )
+        gh_sync_item = (
+            f'<a class="avatar-popover-item" href="/settings/github">{ICON_SYNC}<span>GitHub Sync</span></a>'
+            if user.get("is_admin")
+            else ""
+        )
         user_nav = f"""
         {plus_menu}
-        <a class="user-avatar-chip" href="/{quote(user['username'])}">
-          <span class="user-avatar-dot">{dot_inner}</span>
-          <span>{esc(user['username'])}</span>
-        </a>
-        <form method="post" action="/logout" style="margin:0;display:inline;">
-          <button class="btn btn-sm btn-ghost" type="submit">Sign out</button>
-        </form>
+        <div class="avatar-menu">
+          <button type="button" class="avatar-trigger" onclick="toggleAvatarMenu(this)" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu" title="@{esc(uname)}">{avatar_inner}</button>
+          <div class="avatar-popover" role="menu">
+            <div class="avatar-popover-header">
+              <span class="avatar-popover-avatar">{avatar_inner}</span>
+              <div style="min-width:0;">
+                <div class="avatar-popover-name">{esc(disp)}</div>
+                <div class="avatar-popover-handle">@{esc(uname)}</div>
+              </div>
+            </div>
+            <a class="avatar-popover-item" href="/{quote(uname)}" role="menuitem">{ICON_USER}<span>Profile</span></a>
+            <a class="avatar-popover-item" href="/{quote(uname)}?tab=repositories" role="menuitem">{ICON_REPO}<span>Repositories</span></a>
+            <a class="avatar-popover-item" href="/{quote(uname)}?tab=stars" role="menuitem">{ICON_STAR}<span>Stars</span></a>
+            <a class="avatar-popover-item" href="/orgs" role="menuitem">{ICON_ORG}<span>Organizations</span></a>
+            <div class="avatar-popover-divider"></div>
+            <a class="avatar-popover-item" href="/settings/profile" role="menuitem">{ICON_EDIT}<span>Edit profile</span></a>
+            <a class="avatar-popover-item" href="/settings/pins" role="menuitem">{ICON_PIN}<span>Customize pins</span></a>
+            <a class="avatar-popover-item" href="/settings" role="menuitem">{ICON_SETTINGS}<span>Preferences</span></a>
+            <a class="avatar-popover-item" href="/settings/tokens" role="menuitem">{ICON_KEY}<span>Access Tokens</span></a>
+            {gh_sync_item}
+            <div class="avatar-popover-divider"></div>
+            <form method="post" action="/logout" style="margin:0;">
+              <button class="avatar-popover-item" type="submit" role="menuitem">{ICON_LOGOUT}<span>Sign out</span></button>
+            </form>
+          </div>
+        </div>
         """
     else:
         user_nav = """
@@ -2355,13 +2717,24 @@ def render_home(
 
 def _render_contributions_heatmap(contributions: dict[str, int]) -> str:
     today = datetime.now(timezone.utc).date()
-    # Align grid to 52 weeks ending on the Saturday of the current week (GitHub-style Sunday..Saturday rows)
+    # Align 53-week grid from the Sunday 52 weeks ago through Saturday of the current week (Sun..Sat rows)
     days_since_sun = (today.weekday() + 1) % 7  # Sun=0, Mon=1, ..., Sat=6
     end_sunday = today - timedelta(days=days_since_sun)
-    start_sunday = end_sunday - timedelta(weeks=51)
+    start_sunday = end_sunday - timedelta(weeks=52)
+    num_weeks = 53
 
-    total = sum(contributions.values())
-    max_val = max(contributions.values()) if contributions else 0
+    # Restrict contribution counts to the displayed 53-week window up through today
+    window_counts: dict[str, int] = {}
+    for d_str, cnt in contributions.items():
+        try:
+            d_obj = date.fromisoformat(d_str)
+        except ValueError:
+            continue
+        if start_sunday <= d_obj <= today and int(cnt) > 0:
+            window_counts[d_str] = int(cnt)
+
+    total = sum(window_counts.values())
+    max_val = max(window_counts.values()) if window_counts else 0
 
     def _level(c: int) -> int:
         if c <= 0:
@@ -2377,22 +2750,61 @@ def _render_contributions_heatmap(contributions: dict[str, int]) -> str:
             return 3
         return 4
 
-    cols_html: list[str] = []
+    # Compute month labels aligned to the week column where each month starts
+    month_positions: list[tuple[int, str]] = []
+    for w in range(num_weeks):
+        w_start = start_sunday + timedelta(weeks=w)
+        first_in_week: date | None = None
+        for offset in range(7):
+            day_d = w_start + timedelta(days=offset)
+            if day_d <= today and day_d.day == 1:
+                first_in_week = day_d
+                break
+        if first_in_week is not None:
+            if not month_positions or (w - month_positions[-1][0]) >= 3:
+                month_positions.append((w, first_in_week.strftime("%b")))
+        elif w == 0:
+            # Label initial month only if week 1 doesn't start a new month
+            next_w_has_first = any(
+                (start_sunday + timedelta(days=7 + o)).day == 1 for o in range(7)
+            )
+            if not next_w_has_first:
+                month_positions.append((0, w_start.strftime("%b")))
+
+    months_html = "".join(
+        f'<span class="contrib-month-lbl" style="grid-column:{w + 1};">{esc(m)}</span>'
+        for w, m in month_positions
+    )
+
+    weekdays_html = (
+        '<span></span>'
+        '<span>Mon</span>'
+        '<span></span>'
+        '<span>Wed</span>'
+        '<span></span>'
+        '<span>Fri</span>'
+        '<span></span>'
+    )
+
+    # Emit 53 * 7 cells directly in column-major order for grid-auto-flow: column
+    cells_html: list[str] = []
     cur = start_sunday
-    for _ in range(52):
-        cells: list[str] = []
-        for _d in range(7):
-            if cur > today:
-                cells.append('<span class="contrib-cell" style="opacity:0.25;"></span>')
+    for _ in range(num_weeks * 7):
+        if cur > today:
+            cells_html.append('<span class="contrib-cell contrib-future" aria-hidden="true"></span>')
+        else:
+            iso = cur.isoformat()
+            cnt = int(window_counts.get(iso, 0))
+            lvl = _level(cnt)
+            cls = f"contrib-cell contrib-l{lvl}" if lvl > 0 else "contrib-cell"
+            if cnt == 0:
+                tip = f"No contributions on {iso}"
+            elif cnt == 1:
+                tip = f"1 contribution on {iso}"
             else:
-                iso = cur.isoformat()
-                cnt = int(contributions.get(iso, 0))
-                lvl = _level(cnt)
-                cls = f"contrib-cell contrib-l{lvl}" if lvl > 0 else "contrib-cell"
-                lbl = f"{cnt} contribution" if cnt == 1 else f"{cnt} contributions"
-                cells.append(f'<span class="{cls}" title="{lbl} on {iso}"></span>')
-            cur += timedelta(days=1)
-        cols_html.append(f'<div class="contrib-col">{"".join(cells)}</div>')
+                tip = f"{cnt} contributions on {iso}"
+            cells_html.append(f'<span class="{cls}" title="{tip}"></span>')
+        cur += timedelta(days=1)
 
     total_lbl = f"{total} contribution" if total == 1 else f"{total} contributions"
     return f"""
@@ -2400,7 +2812,13 @@ def _render_contributions_heatmap(contributions: dict[str, int]) -> str:
       <h2 class="section-label">{total_lbl} in the last year</h2>
       <div class="contrib-card">
         <div class="contrib-scroll">
-          <div class="contrib-grid">{"".join(cols_html)}</div>
+          <div class="contrib-wrap">
+            <div class="contrib-months">{months_html}</div>
+            <div class="contrib-body">
+              <div class="contrib-weekdays">{weekdays_html}</div>
+              <div class="contrib-grid">{"".join(cells_html)}</div>
+            </div>
+          </div>
         </div>
         <div class="contrib-footer">
           <span>Commit activity across repositories</span>
@@ -2417,6 +2835,23 @@ def _render_contributions_heatmap(contributions: dict[str, int]) -> str:
       </div>
     </div>
     """
+
+
+def _safe_external_href(raw: str) -> tuple[str, str] | None:
+    """Return `(href, display_label)` for a user-supplied URL, rejecting unsafe schemes."""
+    val = (raw or "").strip()
+    if not val:
+        return None
+    low = val.lower()
+    if low.startswith(("javascript:", "data:", "vbscript:")):
+        return None
+    if low.startswith(("http://", "https://")):
+        href = val
+        label = val.split("://", 1)[1].rstrip("/")
+    else:
+        href = f"https://{val}"
+        label = val.rstrip("/")
+    return href, label or href
 
 
 def render_owner_profile(
@@ -2437,6 +2872,8 @@ def render_owner_profile(
     followed_orgs: list[dict[str, Any]] | None = None,
     contributions: dict[str, int] | None = None,
     active_tab: str = "overview",
+    pinned_repos: list[dict[str, Any]] | None = None,
+    starred_repos: list[dict[str, Any]] | None = None,
 ) -> str:
     flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
 
@@ -2475,28 +2912,54 @@ def render_owner_profile(
         uinfo = user_data or {}
         display_name = (uinfo.get("display_name") or "").strip() or owner_name
         avatar_url = (uinfo.get("avatar_url") or "").strip()
+        pronouns = (uinfo.get("pronouns") or "").strip()
+        status_text = (uinfo.get("status_text") or "").strip()
+        company = (uinfo.get("company") or "").strip()
+        location = (uinfo.get("location") or "").strip()
+        website = (uinfo.get("website") or "").strip()
+        social_links_raw = (uinfo.get("social_links") or "").strip()
         initial = esc((owner_name[:1] or "U").upper())
         if avatar_url:
             avatar_html = f'<div class="profile-avatar"><img class="profile-avatar-img" src="{esc(avatar_url)}" alt="{esc(owner_name)}"></div>'
         else:
             avatar_html = f'<div class="profile-avatar">{initial}</div>'
 
+        handle_suffix = f' &middot; {esc(pronouns)}' if pronouns else ""
+        status_html = (
+            f'<div class="profile-status">{ICON_STATUS}<span>{esc(status_text)}</span></div>'
+            if status_text
+            else ""
+        )
+
         is_self = bool(user and user["username"].lower() == owner_name.lower())
-        follow_btn_html = ""
-        if user and not is_self:
+        action_btns: list[str] = []
+        if is_self:
+            action_btns.append(
+                '<a class="btn" href="/settings/profile" style="width:100%;justify-content:center;">Edit profile</a>'
+            )
+            if (user.get("github_login") or "").strip() or user.get("is_admin"):
+                action_btns.append(
+                    f"""
+                    <form method="post" action="/settings/sync-my-github" style="margin:0;">
+                      <button class="btn" type="submit" style="width:100%;">{ICON_SYNC} Sync GitHub repos</button>
+                    </form>
+                    """
+                )
+        elif user:
             f_cls = "btn" if is_following else "btn btn-primary"
             f_lbl = "Following" if is_following else "Follow"
-            follow_btn_html = f"""
-            <form method="post" action="/{quote(owner_name)}/follow" style="margin:0;">
-              <button class="{f_cls}" type="submit" style="width:100%;">{f_lbl}</button>
-            </form>
-            """
-        elif is_self and ((user.get("github_login") or "").strip() or user.get("is_admin")):
-            follow_btn_html = f"""
-            <form method="post" action="/settings/sync-my-github" style="margin:0;">
-              <button class="btn" type="submit" style="width:100%;">{ICON_SYNC} Sync GitHub repos</button>
-            </form>
-            """
+            action_btns.append(
+                f"""
+                <form method="post" action="/{quote(owner_name)}/follow" style="margin:0;">
+                  <button class="{f_cls}" type="submit" style="width:100%;">{f_lbl}</button>
+                </form>
+                """
+            )
+        follow_btn_html = (
+            f'<div style="display:flex;flex-direction:column;gap:6px;">{"".join(action_btns)}</div>'
+            if action_btns
+            else ""
+        )
 
         bio_html = f'<p style="margin:0;color:var(--text-secondary);font-size:13px;line-height:1.5;">{esc(description)}</p>' if description else ""
         flw_lbl = "follower" if follower_count == 1 else "followers"
@@ -2508,6 +2971,30 @@ def render_owner_profile(
             f'<span><strong class="num">{following_count}</strong> following</span>'
             f"</div>"
         )
+
+        meta_rows: list[str] = []
+        if company:
+            meta_rows.append(f'<div class="profile-meta-item">{ICON_COMPANY}<span>{esc(company)}</span></div>')
+        if location:
+            meta_rows.append(f'<div class="profile-meta-item">{ICON_LOCATION}<span>{esc(location)}</span></div>')
+        if website:
+            parsed_w = _safe_external_href(website)
+            if parsed_w:
+                whref, wlbl = parsed_w
+                meta_rows.append(
+                    f'<div class="profile-meta-item">{ICON_LINK}'
+                    f'<a href="{esc(whref)}" target="_blank" rel="noopener">{esc(wlbl)}</a></div>'
+                )
+        if social_links_raw:
+            for line in social_links_raw.splitlines():
+                parsed_s = _safe_external_href(line)
+                if parsed_s:
+                    shref, slbl = parsed_s
+                    meta_rows.append(
+                        f'<div class="profile-meta-item">{ICON_LINK}'
+                        f'<a href="{esc(shref)}" target="_blank" rel="noopener">{esc(slbl)}</a></div>'
+                    )
+        meta_block = f'<div class="profile-meta-list">{"".join(meta_rows)}</div>' if meta_rows else ""
 
         orgs_block = ""
         f_orgs = followed_orgs or []
@@ -2525,31 +3012,48 @@ def render_owner_profile(
             </div>
             """
 
-        tab_mode = "repositories" if active_tab == "repositories" else "overview"
+        starred_list = starred_repos if starred_repos is not None else []
+        tab_mode = active_tab if active_tab in ("overview", "repositories", "stars") else "overview"
         tabs_html = f"""
         <nav class="profile-tabs" aria-label="Profile sections">
           <a class="profile-tab {'active' if tab_mode == 'overview' else ''}" href="/{quote(owner_name)}">{ICON_HOME}<span>Overview</span></a>
           <a class="profile-tab {'active' if tab_mode == 'repositories' else ''}" href="/{quote(owner_name)}?tab=repositories">{ICON_REPO}<span>Repositories</span><span class="tab-count">{len(repos)}</span></a>
+          <a class="profile-tab {'active' if tab_mode == 'stars' else ''}" href="/{quote(owner_name)}?tab=stars">{ICON_STAR}<span>Stars</span><span class="tab-count">{len(starred_list)}</span></a>
         </nav>
         """
 
         if tab_mode == "repositories":
             right_content = list_html
+        elif tab_mode == "stars":
+            if starred_list:
+                s_rows = "".join(_render_repo_row(r, show_owner=True, highlight_achilles=highlight_achilles) for r in starred_list)
+                right_content = f'<div class="repo-list">{s_rows}</div>'
+            else:
+                right_content = '<div class="card empty-state">No starred repositories yet.</div>'
         else:
-            # Pinned (top 6 repos by stars + forks + recency)
-            ranked = sorted(
-                repos,
-                key=lambda r: (
-                    int(r.get("star_count") or 0) * 3 + int(r.get("fork_count") or 0) * 2,
-                    str(r.get("last_synced_at") or r.get("created_at") or ""),
-                    int(r.get("id") or 0),
-                ),
-                reverse=True,
+            # Pinned: use custom pinned_repos if set, otherwise fallback to top 6 of user's repos
+            if pinned_repos:
+                display_pinned = pinned_repos[:6]
+            else:
+                display_pinned = sorted(
+                    repos,
+                    key=lambda r: (
+                        int(r.get("star_count") or 0) * 3 + int(r.get("fork_count") or 0) * 2,
+                        str(r.get("last_synced_at") or r.get("created_at") or ""),
+                        int(r.get("id") or 0),
+                    ),
+                    reverse=True,
+                )[:6]
+
+            customize_link = (
+                '<a class="pinned-customize-link" href="/settings/pins">Customize your pins</a>'
+                if is_self
+                else ""
             )
             pinned_html = ""
-            if ranked:
+            if display_pinned:
                 p_cards: list[str] = []
-                for r in ranked[:6]:
+                for r in display_pinned:
                     href = f"/{quote(r['owner'])}/{quote(r['name'])}"
                     vis = '<span class="pill">Private</span>' if r["is_private"] else '<span class="pill">Public</span>'
                     r_langs = r.get("languages") or []
@@ -2562,6 +3066,12 @@ def render_owner_profile(
                             f'<span class="lang-dot" style="background:{esc(p0["color"])};"></span>'
                             f'<span>{esc(p0["name"])}</span>{ach}</span>'
                         )
+                    show_cross_owner = r["owner"].lower() != owner_name.lower()
+                    title_inner = (
+                        f'<span style="color:var(--text-muted);font-weight:400;">{esc(r["owner"])}/</span>{esc(r["name"])}'
+                        if show_cross_owner
+                        else esc(r["name"])
+                    )
                     p_cards.append(
                         f"""
                         <div class="pinned-card">
@@ -2569,7 +3079,7 @@ def render_owner_profile(
                             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                               <a href="{href}" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13.5px;min-width:0;">
                                 {ICON_REPO}
-                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{esc(r['name'])}</span>
+                                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{title_inner}</span>
                               </a>
                               {vis}
                             </div>
@@ -2585,12 +3095,20 @@ def render_owner_profile(
                     )
                 pinned_html = f"""
                 <div>
-                  <h2 class="section-label">Pinned</h2>
+                  <div class="pinned-header">
+                    <h2 class="section-label">Pinned</h2>
+                    {customize_link}
+                  </div>
                   <div class="pinned-grid">{"".join(p_cards)}</div>
                 </div>
                 """
             else:
-                pinned_html = '<div class="card empty-state" style="margin-bottom:18px;">No public repositories yet.</div>'
+                pinned_header = (
+                    f'<div class="pinned-header"><h2 class="section-label">Pinned</h2>{customize_link}</div>'
+                    if is_self
+                    else ""
+                )
+                pinned_html = f'{pinned_header}<div class="card empty-state" style="margin-bottom:18px;">No public repositories yet.</div>'
 
             heatmap_html = _render_contributions_heatmap(contributions or {})
             right_content = f"{readme_html}{pinned_html}{heatmap_html}"
@@ -2602,11 +3120,13 @@ def render_owner_profile(
             {avatar_html}
             <div class="profile-names">
               <h1>{esc(display_name)}</h1>
-              <div class="profile-handle">{esc(owner_name)}</div>
+              <div class="profile-handle">{esc(owner_name)}{handle_suffix}</div>
             </div>
+            {status_html}
             {bio_html}
             {follow_btn_html}
             {stats_html}
+            {meta_block}
             {orgs_block}
           </aside>
           <div>
@@ -3278,6 +3798,16 @@ def render_pr_detail(
 
 
 def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
+    profile_tab = (
+        f'<a class="settings-tab {"active" if active_tab == "profile" else ""}" href="/settings/profile">Profile</a>'
+        if user
+        else ""
+    )
+    pins_tab = (
+        f'<a class="settings-tab {"active" if active_tab == "pins" else ""}" href="/settings/pins">Pinned Repos</a>'
+        if user
+        else ""
+    )
     github_tab = (
         f'<a class="settings-tab {"active" if active_tab == "github" else ""}" href="/settings/github">GitHub Sync</a>'
         if (user and user.get("is_admin"))
@@ -3290,6 +3820,8 @@ def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
     )
     return f"""
     <div class="settings-tabs">
+      {profile_tab}
+      {pins_tab}
       <a class="settings-tab {'active' if active_tab == 'prefs' else ''}" href="/settings">Preferences</a>
       {github_tab}
       {tokens_tab}

@@ -13,12 +13,15 @@ from .templates import (
     ICON_EDIT,
     ICON_FORK,
     ICON_ORG,
+    ICON_PIN,
     ICON_PLUS,
+    ICON_REPO,
     ICON_SEARCH,
     ICON_SETTINGS,
     ICON_STAR,
     ICON_SYNC,
     ICON_TAG,
+    ICON_USER,
     _render_repo_row,
     esc,
     normalize_prefs,
@@ -959,3 +962,212 @@ def render_file_editor_page(
     {editor_js}
     """
     return render_page(f"Edit {filepath or 'New File'} · {owner}/{name}", body, user=user, sub_header=sub_header, prefs=prefs)
+
+
+def render_profile_settings_page(
+    user: dict[str, Any],
+    flash: str = "",
+    error: str = "",
+    prefs: dict[str, Any] | None = None,
+) -> str:
+    flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
+    err_html = f'<div class="alert alert-err">{esc(error)}</div>' if error else ""
+
+    uname = user["username"]
+    disp = (user.get("display_name") or "").strip()
+    bio = (user.get("bio") or "").strip()
+    avatar_url = (user.get("avatar_url") or "").strip()
+    pronouns = (user.get("pronouns") or "").strip()
+    status_text = (user.get("status_text") or "").strip()
+    website = (user.get("website") or "").strip()
+    company = (user.get("company") or "").strip()
+    location = (user.get("location") or "").strip()
+    social_links = (user.get("social_links") or "").strip()
+
+    initial = esc((uname[:1] or "U").upper())
+    preview_inner = (
+        f'<img id="avatar-preview-img" src="{esc(avatar_url)}" alt="{esc(uname)}">'
+        if avatar_url
+        else f'<span id="avatar-preview-initial">{initial}</span>'
+    )
+
+    body = f"""
+    <div style="max-width:780px;margin:0 auto;">
+      <div class="page-toolbar">
+        <div class="page-title-row">
+          {ICON_USER}
+          <h1>Public Profile</h1>
+        </div>
+        <a class="btn btn-sm" href="/{quote(uname)}">View profile</a>
+      </div>
+      {render_settings_tabs("profile", user)}
+      {flash_html}
+      {err_html}
+      <form method="post" action="/settings/profile">
+        <div class="profile-settings-grid">
+          <div class="card" style="padding:18px 20px;">
+            <div class="field">
+              <label for="display_name">Name</label>
+              <input id="display_name" type="text" name="display_name" value="{esc(disp)}" placeholder="{esc(uname)}" maxlength="120">
+            </div>
+            <div class="field">
+              <label for="bio">Bio</label>
+              <textarea id="bio" name="bio" rows="3" placeholder="Tell others a little about yourself" maxlength="500">{esc(bio)}</textarea>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="field">
+                <label for="pronouns">Pronouns</label>
+                <input id="pronouns" type="text" name="pronouns" value="{esc(pronouns)}" placeholder="e.g. he/him, she/her, they/them" maxlength="40">
+              </div>
+              <div class="field">
+                <label for="status_text">Status</label>
+                <input id="status_text" type="text" name="status_text" value="{esc(status_text)}" placeholder="e.g. Building Achilles" maxlength="100">
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+              <div class="field">
+                <label for="company">Company</label>
+                <input id="company" type="text" name="company" value="{esc(company)}" placeholder="Organization or company" maxlength="100">
+              </div>
+              <div class="field">
+                <label for="location">Location</label>
+                <input id="location" type="text" name="location" value="{esc(location)}" placeholder="City, Country" maxlength="100">
+              </div>
+            </div>
+            <div class="field">
+              <label for="website">Website URL</label>
+              <input id="website" type="text" name="website" value="{esc(website)}" placeholder="https://example.com" maxlength="240">
+            </div>
+            <div class="field">
+              <label for="social_links">Social links</label>
+              <textarea id="social_links" name="social_links" rows="3" placeholder="One URL per line&#10;https://github.com/username">{esc(social_links)}</textarea>
+              <p class="setting-desc" style="margin-top:4px;">One URL per line. Displayed on your public profile sidebar.</p>
+            </div>
+            <div class="field">
+              <label for="avatar_url">Avatar URL</label>
+              <input id="avatar_url" type="text" name="avatar_url" value="{esc(avatar_url)}" placeholder="https://avatars.githubusercontent.com/..." maxlength="500" oninput="updateAvatarPreview(this.value)">
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;">
+              <button class="btn btn-primary" type="submit">Update profile</button>
+              <a class="btn btn-ghost btn-sm" href="/{quote(uname)}">Cancel</a>
+            </div>
+          </div>
+
+          <div class="profile-preview-card">
+            <div id="avatar-preview-box" class="profile-preview-avatar">{preview_inner}</div>
+            <div>
+              <div style="font-size:15px;font-weight:600;color:var(--text);">{esc(disp or uname)}</div>
+              <div style="font-size:12.5px;color:var(--text-muted);">@{esc(uname)}{f' &middot; {esc(pronouns)}' if pronouns else ''}</div>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">
+              Circular avatar preview. Paste any image URL to update your profile picture.
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+    <script>
+    function updateAvatarPreview(val) {{
+      const box = document.getElementById('avatar-preview-box');
+      if (!box) return;
+      const trimmed = (val || '').trim();
+      if (trimmed && /^https?:\\/\\//i.test(trimmed)) {{
+        box.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = trimmed;
+        img.alt = {json.dumps(uname)};
+        box.appendChild(img);
+      }} else {{
+        box.textContent = {json.dumps((uname[:1] or "U").upper())};
+      }}
+    }}
+    </script>
+    """
+    return render_page("Edit Profile · Settings", body, user=user, prefs=prefs, active_nav="settings")
+
+
+def render_pins_settings_page(
+    user: dict[str, Any],
+    candidate_repos: list[dict[str, Any]],
+    pinned_ids: list[int],
+    flash: str = "",
+    error: str = "",
+    prefs: dict[str, Any] | None = None,
+) -> str:
+    flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
+    err_html = f'<div class="alert alert-err">{esc(error)}</div>' if error else ""
+    uname = user["username"]
+    pinned_set = set(pinned_ids)
+
+    if candidate_repos:
+        rows: list[str] = []
+        for r in candidate_repos:
+            rid = int(r["id"])
+            checked = "checked" if rid in pinned_set else ""
+            vis = '<span class="pill">Private</span>' if r["is_private"] else '<span class="pill">Public</span>'
+            desc = (r.get("description") or "").strip()
+            desc_html = f'<div class="org-desc-clamp" style="margin-top:2px;">{esc(desc)}</div>' if desc else ""
+            rows.append(
+                f"""
+                <label class="pin-check-item">
+                  <input type="checkbox" name="repo_id" value="{rid}" {checked} onchange="enforcePinLimit(this)">
+                  <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <span style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--text);">
+                        {ICON_REPO}
+                        <span><span style="color:var(--text-muted);font-weight:400;">{esc(r['owner'])}/</span>{esc(r['name'])}</span>
+                      </span>
+                      {vis}
+                    </div>
+                    {desc_html}
+                  </div>
+                </label>
+                """
+            )
+        list_html = f'<div class="card pin-check-list">{"".join(rows)}</div>'
+    else:
+        list_html = '<div class="card empty-state">No repositories available to pin yet.</div>'
+
+    body = f"""
+    <div style="max-width:720px;margin:0 auto;">
+      <div class="page-toolbar">
+        <div class="page-title-row">
+          {ICON_PIN}
+          <h1>Customize Pinned Repositories</h1>
+        </div>
+        <a class="btn btn-sm" href="/{quote(uname)}">Back to profile</a>
+      </div>
+      {render_settings_tabs("pins", user)}
+      {flash_html}
+      {err_html}
+      <form method="post" action="/settings/pins">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+          <span style="font-size:12.5px;color:var(--text-secondary);">Select up to 6 repositories from your account or organizations to showcase on your profile.</span>
+          <span id="pin-counter" class="pill num" style="flex-shrink:0;">{len(pinned_set)} / 6 selected</span>
+        </div>
+        {list_html}
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;">
+          <button class="btn btn-primary" type="submit">Save pins</button>
+          <a class="btn btn-ghost btn-sm" href="/{quote(uname)}">Cancel</a>
+        </div>
+      </form>
+    </div>
+    <script>
+    function enforcePinLimit(changed) {{
+      const boxes = Array.from(document.querySelectorAll('input[name="repo_id"]'));
+      const checked = boxes.filter(b => b.checked);
+      if (checked.length > 6 && changed) {{
+        changed.checked = false;
+      }}
+      const finalCount = boxes.filter(b => b.checked).length;
+      const counter = document.getElementById('pin-counter');
+      if (counter) counter.textContent = finalCount + ' / 6 selected';
+      boxes.forEach(b => {{
+        if (!b.checked) b.disabled = (finalCount >= 6);
+        else b.disabled = false;
+      }});
+    }}
+    enforcePinLimit(null);
+    </script>
+    """
+    return render_page("Customize Pins · Settings", body, user=user, prefs=prefs, active_nav="settings")
