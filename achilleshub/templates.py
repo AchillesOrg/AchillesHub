@@ -10,12 +10,28 @@ from urllib.parse import quote
 from .languages import ACHILLES_LANGUAGES, LanguageSpec
 from .markdown_render import render_markdown
 
-# Crisp 16px 1.5px-stroke inline SVG icons (zero emoji)
+# Crisp inline SVG icons (zero emoji)
 ICON_BRAND = (
-    '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">'
-    '<path d="M9 2L15.5 15H12.7L9 7.6L5.3 15H2.5L9 2Z" fill="currentColor"/>'
-    '<rect x="6.5" y="11.5" width="5" height="1.75" fill="currentColor"/>'
+    '<svg width="22" height="22" viewBox="0 0 512 512" fill="none" aria-hidden="true" '
+    'style="display:block;border-radius:5px;">'
+    '<rect width="512" height="512" rx="76" fill="#18181B"/>'
+    '<polygon points="256,88 326,204 256,320 186,204" fill="#FF5A1F"/>'
+    '<polygon points="72,390 440,390 512,512 0,512" fill="#FF5A1F"/>'
+    '<path d="M242,8 C249,-2 263,-2 270,8 L512,414 L512,512 L440,390 L72,390 L0,512 L0,414 Z '
+    'M256,88 L116,320 L396,320 Z" fill="#FAFAFA" fill-rule="evenodd"/>'
+    '<rect x="6" y="6" width="500" height="500" rx="70" stroke="rgba(255,255,255,0.14)" stroke-width="12"/>'
     "</svg>"
+)
+FAVICON_DATA_URI = (
+    "data:image/svg+xml,"
+    "%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%20512%20512%27%3E"
+    "%3Cdefs%3E%3CclipPath%20id%3D%27f%27%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%2776%27/%3E%3C/clipPath%3E%3C/defs%3E"
+    "%3Cg%20clip-path%3D%27url(%23f)%27%3E"
+    "%3Crect%20width%3D%27512%27%20height%3D%27512%27%20fill%3D%27%2318181B%27/%3E"
+    "%3Cpolygon%20points%3D%27256%2C88%20326%2C204%20256%2C320%20186%2C204%27%20fill%3D%27%23FF5A1F%27/%3E"
+    "%3Cpolygon%20points%3D%2772%2C390%20440%2C390%20512%2C512%200%2C512%27%20fill%3D%27%23FF5A1F%27/%3E"
+    "%3Cpath%20d%3D%27M242%2C8%20C249%2C-2%20263%2C-2%20270%2C8%20L512%2C414%20L512%2C512%20L440%2C390%20L72%2C390%20L0%2C512%20L0%2C414%20Z%20M256%2C88%20L116%2C320%20L396%2C320%20Z%27%20fill%3D%27%23FAFAFA%27%20fill-rule%3D%27evenodd%27/%3E"
+    "%3C/g%3E%3C/svg%3E"
 )
 ICON_CODE = (
     '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
@@ -2402,6 +2418,7 @@ def render_page(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="{FAVICON_DATA_URI}">
   <title>{esc(title)} · AchillesHub</title>
   <style>{CSS}</style>
 </head>

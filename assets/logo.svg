@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="AchillesHub logo">
+  <defs>
+    <clipPath id="ah-frame">
+      <rect width="512" height="512" rx="76"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#ah-frame)">
+    <!-- Obsidian charcoal backdrop -->
+    <rect width="512" height="512" fill="#18181B"/>
+    <!-- Suspended international orange diamond inside the upper A counter -->
+    <polygon points="256,88 326,204 256,320 186,204" fill="#FF5A1F"/>
+    <!-- Lower international orange trapezoid beneath the A crossbar -->
+    <polygon points="72,390 440,390 512,512 0,512" fill="#FF5A1F"/>
+    <!-- Bold stark white A frame -->
+    <path d="M242,8 C249,-2 263,-2 270,8 L512,414 L512,512 L440,390 L72,390 L0,512 L0,414 Z M256,88 L116,320 L396,320 Z" fill="#FAFAFA" fill-rule="evenodd"/>
+  </g>
+</svg>
