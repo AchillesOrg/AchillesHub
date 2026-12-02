@@ -2579,6 +2579,20 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             langs = [] if empty else self.app.repo_languages(repo)
             dpl = None if empty else find_dpl_license(rpath, default_ref)
             readme = None if empty else find_readme(rpath, default_ref, "")
+            if readme:
+                raw_prefix = f"/{quote(repo['owner'])}/{quote(repo['name'])}/raw/{quote(default_ref, safe='')}"
+                md_text = re.sub(
+                    r'(<img\b[^>]*?\bsrc=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
+                    rf"\1{raw_prefix}/\2\3",
+                    readme[1],
+                    flags=re.IGNORECASE,
+                )
+                md_text = re.sub(
+                    r'(!\[[^\]]*\]\()(?:\./)?(?!(?:https?:|data:|/))([^)]+)(\))',
+                    rf"\1{raw_prefix}/\2\3",
+                    md_text,
+                )
+                readme = (readme[0], md_text)
             latest_commit = None if empty else self.app.repo_latest_commit(repo)
             self._send_html(
                 render_repo_tree(
@@ -2763,6 +2777,22 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             langs = self.app.repo_languages(repo) if ref == default_ref else compute_repo_languages(rpath, ref)
             dpl = find_dpl_license(rpath, ref)
             readme = find_readme(rpath, ref, subpath)
+            if readme:
+                raw_prefix = f"/{quote(repo['owner'])}/{quote(repo['name'])}/raw/{quote(ref, safe='')}"
+                if subpath:
+                    raw_prefix = f"{raw_prefix}/{quote(subpath, safe='/')}"
+                md_text = re.sub(
+                    r'(<img\b[^>]*?\bsrc=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
+                    rf"\1{raw_prefix}/\2\3",
+                    readme[1],
+                    flags=re.IGNORECASE,
+                )
+                md_text = re.sub(
+                    r'(!\[[^\]]*\]\()(?:\./)?(?!(?:https?:|data:|/))([^)]+)(\))',
+                    rf"\1{raw_prefix}/\2\3",
+                    md_text,
+                )
+                readme = (readme[0], md_text)
             latest_commit = self.app.repo_latest_commit(repo, ref)
             self._send_html(
                 render_repo_tree(
