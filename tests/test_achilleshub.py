@@ -947,11 +947,10 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertNotIn('class="contrib-grid"', repos_tab_html)
 
     def test_github_token_signin_and_oauth_login_ui(self) -> None:
-        # Login page shows GitHub token collapsible details; OAuth button hidden until configured
+        # Login page NEVER asks users to paste a raw GitHub token; OAuth button appears once configured
         st, _, login_html = self._http("/login")
         self.assertEqual(st, 200)
-        self.assertIn("Sign in with GitHub token", login_html)
-        self.assertIn("gh auth token", login_html)
+        self.assertNotIn("Sign in with GitHub token", login_html)
         self.assertNotIn("Continue with GitHub", login_html)
 
         # Configure OAuth client ID -> Continue with GitHub button appears

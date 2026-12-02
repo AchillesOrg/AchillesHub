@@ -6,6 +6,7 @@ import argparse
 import curses
 import getpass
 import json
+import locale
 import os
 import subprocess
 import sys
@@ -670,7 +671,91 @@ def _safe_addstr(win: Any, y: int, x: int, text: str, attr: int = 0) -> None:
         pass
 
 
-def _draw_tui(stdscr: Any, state: TUIState) -> None:
+def _hex_to_xterm256(hex_color: str) -> int:
+    h = hex_color.lstrip("#")
+    if len(h) != 6:
+        return -1
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return -1
+    ri = round(r / 255 * 5)
+    gi = round(g / 255 * 5)
+    bi = round(b / 255 * 5)
+    return 16 + 36 * ri + 6 * gi + bi
+
+
+def _draw_tui_lang_bar(
+    stdscr: Any,
+    y: int,
+    x: int,
+    max_w: int,
+    max_y: int,
+    langs: list[dict[str, Any]],
+    color_cache: dict[str, tuple[int, int]],
+) -> int:
+    if not langs:
+        _safe_addstr(stdscr, y, x, "No recognized source files.", curses.A_DIM)
+        return y + 1
+
+    has_colors = curses.has_colors() and getattr(curses, "COLORS", 0) >= 256
+    bar_w = max(12, min(42, max_w - 2))
+    col = x
+    remaining = bar_w
+
+    def _pair_for(hex_col: str) -> tuple[int, int]:
+        if not has_colors:
+            return (0, 0)
+        if hex_col in color_cache:
+            return color_cache[hex_col]
+        c256 = _hex_to_xterm256(hex_col)
+        if c256 < 0:
+            return (0, 0)
+        base_id = 10 + len(color_cache) * 2
+        if base_id + 1 >= getattr(curses, "COLOR_PAIRS", 64):
+            return (0, 0)
+        try:
+            curses.init_pair(base_id, c256, -1)       # colored foreground (for dot)
+            curses.init_pair(base_id + 1, -1, c256)   # colored background (for solid bar segment)
+            color_cache[hex_col] = (curses.color_pair(base_id), curses.color_pair(base_id + 1))
+        except curses.error:
+            color_cache[hex_col] = (0, 0)
+        return color_cache[hex_col]
+
+    for idx, lang in enumerate(langs):
+        pct = float(lang.get("percent", 0.0))
+        if idx == len(langs) - 1:
+            seg_w = max(1, remaining) if remaining > 0 else 0
+        else:
+            seg_w = max(1, round((pct / 100.0) * bar_w)) if pct > 0 and remaining > 0 else 0
+            seg_w = min(seg_w, remaining)
+        remaining -= seg_w
+        if seg_w <= 0:
+            continue
+        _, bg_attr = _pair_for(str(lang.get("color", "")))
+        if bg_attr:
+            _safe_addstr(stdscr, y, col, " " * seg_w, bg_attr)
+        else:
+            _safe_addstr(stdscr, y, col, "#" * seg_w, curses.A_REVERSE if idx % 2 == 0 else curses.A_DIM)
+        col += seg_w
+
+    y += 2
+    name_w = max(len(str(l.get("name", ""))) for l in langs)
+    for lang in langs:
+        if y >= max_y:
+            break
+        name = str(lang.get("name", ""))
+        pct = float(lang.get("percent", 0.0))
+        b = int(lang.get("bytes", 0))
+        fg_attr, _ = _pair_for(str(lang.get("color", "")))
+        _safe_addstr(stdscr, y, x + 2, "*", fg_attr | curses.A_BOLD if fg_attr else curses.A_BOLD)
+        rest = f" {name:<{name_w}}  {pct:5.1f}%  ({_fmt_bytes(b)})"
+        _safe_addstr(stdscr, y, x + 3, rest[: max(0, max_w - 3)])
+        y += 1
+    return y
+
+
+def _draw_tui(stdscr: Any, state: TUIState, color_cache: dict[str, tuple[int, int]] | None = None) -> None:
     stdscr.erase()
     h, w = stdscr.getmaxyx()
     if h < 6 or w < 30:
@@ -753,12 +838,7 @@ def _draw_tui(stdscr: Any, state: TUIState) -> None:
             _safe_addstr(stdscr, y, detail_x, "Languages", curses.A_BOLD)
             y += 1
             langs = repo.get("languages") or []
-            bar_w = max(12, min(40, detail_w - 2))
-            for line in _render_lang_bar(langs, width=bar_w, use_color=False).splitlines():
-                if y >= h - 2:
-                    break
-                _safe_addstr(stdscr, y, detail_x, line[:detail_w])
-                y += 1
+            _draw_tui_lang_bar(stdscr, y, detail_x, detail_w, h - 2, langs, color_cache if color_cache is not None else {})
 
     # Status + Footer
     if state.status_msg:
@@ -782,13 +862,15 @@ def _run_curses_tui(host: str, token: str) -> int:
         except curses.error:
             pass
         try:
+            curses.start_color()
             curses.use_default_colors()
         except curses.error:
             pass
         stdscr.keypad(True)
+        color_cache: dict[str, tuple[int, int]] = {}
 
         while True:
-            _draw_tui(stdscr, state)
+            _draw_tui(stdscr, state, color_cache)
             ch = stdscr.getch()
             action = state.handle_key(ch)
 
@@ -833,6 +915,10 @@ def _run_curses_tui(host: str, token: str) -> int:
                     else:
                         state.status_msg = f"Clone failed (exit {rc})."
 
+    try:
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        pass
     return int(curses.wrapper(_loop))
 
 

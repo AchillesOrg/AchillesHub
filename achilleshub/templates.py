@@ -3483,16 +3483,17 @@ def render_login_page(
     github_oauth_enabled: bool = False,
 ) -> str:
     err_html = f'<div class="alert alert-error">{esc(error)}</div>' if error else ""
-    gh_oauth_btn = ""
+    gh_oauth_section = ""
     if github_oauth_enabled:
-        gh_oauth_btn = f"""
-        <a class="btn" href="/auth/github" style="width:100%;margin-bottom:4px;">
-          {ICON_GITHUB}
-          <span>Continue with GitHub</span>
-        </a>
+        gh_oauth_section = f"""
+      <div class="auth-divider"><span>or</span></div>
+      <a class="btn" href="/auth/github" style="width:100%;">
+        {ICON_GITHUB}
+        <span>Continue with GitHub</span>
+      </a>
         """
     body = f"""
-    <div class="card form-card" style="max-width:420px;">
+    <div class="card form-card" style="max-width:400px;">
       <h2 style="margin:0 0 14px;font-size:16px;">Sign in to AchillesHub</h2>
       {err_html}
       <form method="post" action="/login">
@@ -3500,22 +3501,7 @@ def render_login_page(
         <div class="field"><label>Password</label><input type="password" name="password" required></div>
         <button class="btn btn-primary" style="width:100%;" type="submit">Sign in</button>
       </form>
-      <div class="auth-divider"><span>or</span></div>
-      {gh_oauth_btn}
-      <details class="gh-token-details">
-        <summary>{ICON_GITHUB}<span>Sign in with GitHub token</span></summary>
-        <div class="gh-token-body">
-          <p style="margin:0 0 10px;font-size:12px;color:var(--text-secondary);">
-            Paste a GitHub personal access token or run <code>gh auth token</code> to sign in with your GitHub identity.
-          </p>
-          <form method="post" action="/auth/github-token">
-            <div class="field" style="margin-bottom:10px;">
-              <input type="password" name="github_token" required placeholder="ghp_... or gho_..." autocomplete="off">
-            </div>
-            <button class="btn" style="width:100%;" type="submit">Verify &amp; sign in</button>
-          </form>
-        </div>
-      </details>
+      {gh_oauth_section}
       <p style="margin:14px 0 0;font-size:12.5px;color:var(--text-secondary);text-align:center;">
         New here? <a href="/register">Create an account</a>
       </p>
