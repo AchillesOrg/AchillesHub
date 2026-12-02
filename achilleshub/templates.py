@@ -2111,6 +2111,7 @@ def render_owner_profile(
     org_data: dict[str, Any] | None = None,
     flash: str = "",
     prefs: dict[str, Any] | None = None,
+    profile_readme: dict[str, str] | None = None,
 ) -> str:
     badge = '<span class="pill">Organization</span>' if is_org else '<span class="pill">User</span>'
     if repos:
@@ -2153,6 +2154,24 @@ def render_owner_profile(
     flash_html = f'<div class="alert alert-ok">{esc(flash)}</div>' if flash else ""
     desc_html = f'<p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">{esc(description)}</p>' if description else ""
     display = (org_data.get("display_name") if org_data else "") or owner_name
+    readme_html = ""
+    if profile_readme:
+        pr_repo = profile_readme["repo"]
+        pr_ref = profile_readme["ref"]
+        pr_path = profile_readme["path"]
+        rendered_md = render_markdown(profile_readme["content"])
+        readme_html = f"""
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:12px;">
+              {ICON_FILE}
+              <a href="/{quote(owner_name)}/{quote(pr_repo)}/blob/{quote(pr_ref)}/{pr_path}" style="color:var(--text-secondary);">{esc(pr_repo)}/{esc(pr_path)}</a>
+            </span>
+            <a class="btn btn-sm" href="/{quote(owner_name)}/{quote(pr_repo)}/edit/{quote(pr_ref)}/{pr_path}">Edit</a>
+          </div>
+          <div class="readme-body">{rendered_md}</div>
+        </div>
+        """
     body = f"""
     {flash_html}
     <div class="page-toolbar">
@@ -2169,6 +2188,7 @@ def render_owner_profile(
     </div>
     {desc_html}
     {meta_html}
+    {readme_html}
     {list_html}
     """
     return render_page(owner_name, body, user=user, prefs=prefs, active_nav="orgs" if is_org else "")

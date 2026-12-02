@@ -384,8 +384,10 @@ def sync_github_org(
             continue
         desc = (item.get("description") or "").strip()
         is_private = bool(item.get("private", False))
+        is_archived = bool(item.get("archived", False))
         clone_url = (item.get("clone_url") or "").strip()
         default_branch = (item.get("default_branch") or "main").strip() or "main"
+        effective_mode = "pull" if is_archived else sync_mode
 
         existing = db.get_repo(org["name"], repo_name)
         if existing:
@@ -394,7 +396,7 @@ def sync_github_org(
                 description=desc,
                 is_private=is_private,
                 github_url=clone_url,
-                sync_mode=sync_mode,
+                sync_mode=effective_mode,
             )
             updated += 1
         else:
@@ -407,7 +409,7 @@ def sync_github_org(
                     is_private=is_private,
                     default_branch=default_branch,
                     github_url=clone_url,
-                    sync_mode=sync_mode,
+                    sync_mode=effective_mode,
                 )
                 created += 1
             except Exception as exc:
@@ -415,7 +417,7 @@ def sync_github_org(
                 continue
 
         if clone_url:
-            if sync_mode == "bidirectional" and existing:
+            if effective_mode == "bidirectional" and existing:
                 res = sync_repo_bidirectional(db, data_dir, org["name"], repo_name, token=tok)
             else:
                 res = sync_repo_pull(db, data_dir, org["name"], repo_name, token=tok)

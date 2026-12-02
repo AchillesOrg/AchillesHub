@@ -1103,6 +1103,44 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         canonical = org["name"] if org else acct["username"]
         desc = org["description"] if org else acct["bio"]
         repos = self._enrich_repos(self.db.list_repos(owner=canonical, include_private=user is not None))
+        profile_readme: dict[str, str] | None = None
+        profile_repo_name = ".github" if org is not None else canonical
+        profile_repo = self.db.get_repo(canonical, profile_repo_name)
+        if profile_repo and (not profile_repo["is_private"] or user is not None):
+            prpath = repo_disk_path(self.app.data_dir, canonical, profile_repo_name)
+            if not is_empty_repo(prpath):
+                pref = get_default_branch(prpath) or profile_repo["default_branch"]
+                candidates = ["profile/README.md", "README.md"] if org is not None else ["README.md"]
+                for cand in candidates:
+                    blob = read_blob(prpath, pref, cand)
+                    if blob is not None:
+                        try:
+                            md_text = blob.decode("utf-8", errors="replace")
+                            cand_dir = cand.rsplit("/", 1)[0] if "/" in cand else ""
+                            raw_prefix = f"/{quote(canonical)}/{quote(profile_repo_name)}/raw/{quote(pref)}"
+                            if cand_dir:
+                                raw_prefix = f"{raw_prefix}/{cand_dir}"
+                            # Rewrite relative image paths (./foo.png or foo.png) in HTML img tags & Markdown
+                            md_text = re.sub(
+                                r'(<img\b[^>]*?\bsrc=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
+                                rf"\1{raw_prefix}/\2\3",
+                                md_text,
+                                flags=re.IGNORECASE,
+                            )
+                            md_text = re.sub(
+                                r'(!\[[^\]]*\]\()(?:\./)?(?!(?:https?:|data:|/))([^)]+)(\))',
+                                rf"\1{raw_prefix}/\2\3",
+                                md_text,
+                            )
+                            profile_readme = {
+                                "repo": profile_repo_name,
+                                "ref": pref,
+                                "path": cand,
+                                "content": md_text,
+                            }
+                            break
+                        except Exception:
+                            pass
         self._send_html(
             render_owner_profile(
                 canonical,
@@ -1114,6 +1152,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 org_data=org,
                 flash=flash,
                 prefs=prefs,
+                profile_readme=profile_readme,
             )
         )
 
