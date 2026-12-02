@@ -59,7 +59,7 @@ def render_orgs_list(
               <div class="repo-row-meta">
                 <span class="num">{rc_lbl}</span>
                 <span style="color:var(--text-muted);">{synced_txt}</span>
-                {f'<a class="btn btn-sm" href="/{quote(o["name"])}/settings">Settings</a>' if user else ''}
+                {f'<a class="btn btn-sm" href="/{quote(o["name"])}/settings">Settings</a>' if (user and user.get("is_admin")) else ''}
               </div>
             </div>
             """

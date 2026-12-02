@@ -522,6 +522,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if not user:
                 self._redirect("/login")
                 return
+            if not user.get("is_admin"):
+                self._send_html(render_error_page(403, "Forbidden", "Only site administrators can manage GitHub Sync settings.", user=user, prefs=prefs), status=403)
+                return
             self._render_github_settings(user, prefs, flash=(qs.get("flash") or [""])[0], error=(qs.get("error") or [""])[0])
             return
 
@@ -602,6 +605,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if org and not self.db.get_repo(parts[0], "settings"):
                 if not user:
                     self._redirect("/login")
+                    return
+                if not user.get("is_admin"):
+                    self._send_html(render_error_page(403, "Forbidden", "Only administrators can manage organization settings.", user=user, prefs=prefs), status=403)
                     return
                 self._send_html(
                     render_org_settings_page(
@@ -1101,6 +1107,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if not user:
                 self._redirect("/login")
                 return
+            if not user.get("is_admin"):
+                self._send_html(render_error_page(403, "Forbidden", "Only site administrators can manage GitHub Sync settings.", user=user, prefs=prefs), status=403)
+                return
             form = self._parse_form()
             if form.get("clear_github_token") == "1":
                 self.db.delete_setting("github_token")
@@ -1146,6 +1155,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if path == "/settings/github/sync-all":
             if not user:
                 self._redirect("/login")
+                return
+            if not user.get("is_admin"):
+                self._send_html(render_error_page(403, "Forbidden", "Only site administrators can trigger global sync.", user=user, prefs=prefs), status=403)
                 return
             res = sync_all_repos(self.db, self.app.data_dir)
             if res.get("ok"):
@@ -1278,6 +1290,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if org and not self.db.get_repo(parts[0], parts[1]):
                 if not user:
                     self._redirect("/login")
+                    return
+                if not user.get("is_admin"):
+                    self._send_html(render_error_page(403, "Forbidden", "Only administrators can modify or sync organizations.", user=user, prefs=prefs), status=403)
                     return
                 form = self._parse_form()
                 if parts[1] == "settings":

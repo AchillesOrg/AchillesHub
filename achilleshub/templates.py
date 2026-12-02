@@ -1932,7 +1932,7 @@ def render_page(
 
     github_sync_nav = (
         f'<a class="{_nav_cls("github")}" href="/settings/github">{ICON_SYNC}<span>GitHub Sync</span></a>'
-        if user
+        if (user and user.get("is_admin"))
         else ""
     )
 
@@ -2642,18 +2642,23 @@ def render_owner_profile(
         </form>
         """
         sync_btn = ""
-        if org_data and org_data.get("github_org"):
-            sync_btn = f"""
-            <form method="post" action="/{quote(owner_name)}/sync" style="margin:0;display:inline;">
-              <button class="btn btn-sm" type="submit">{ICON_SYNC} Sync from GitHub</button>
-            </form>
+        admin_org_btns = ""
+        if user.get("is_admin"):
+            if org_data and org_data.get("github_org"):
+                sync_btn = f"""
+                <form method="post" action="/{quote(owner_name)}/sync" style="margin:0;display:inline;">
+                  <button class="btn btn-sm" type="submit">{ICON_SYNC} Sync from GitHub</button>
+                </form>
+                """
+            admin_org_btns = f"""
+            {sync_btn}
+            <a class="btn btn-sm" href="/{quote(owner_name)}/settings">{ICON_SETTINGS} Org Settings</a>
+            <a class="btn btn-sm" href="/import">Import</a>
+            <a class="btn btn-sm btn-primary" href="/new">New</a>
             """
         org_actions = f"""
         {follow_form}
-        {sync_btn}
-        <a class="btn btn-sm" href="/{quote(owner_name)}/settings">{ICON_SETTINGS} Org Settings</a>
-        <a class="btn btn-sm" href="/import">Import</a>
-        <a class="btn btn-sm btn-primary" href="/new">New</a>
+        {admin_org_btns}
         """
 
     desc_html = f'<p style="margin:0 0 14px;color:var(--text-secondary);font-size:13px;">{esc(description)}</p>' if description else ""
@@ -3269,7 +3274,7 @@ def render_pr_detail(
 def render_settings_tabs(active_tab: str, user: dict[str, Any] | None) -> str:
     github_tab = (
         f'<a class="settings-tab {"active" if active_tab == "github" else ""}" href="/settings/github">GitHub Sync</a>'
-        if user
+        if (user and user.get("is_admin"))
         else ""
     )
     tokens_tab = (
