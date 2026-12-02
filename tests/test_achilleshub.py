@@ -1450,6 +1450,105 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         rc, _, _ = run_ah(["auth", "token"])
         self.assertEqual(rc, 1)
 
+    def test_repo_inspection_and_org_follow_json_apis(self) -> None:
+        self._populate_aupl_via_smart_http()
+
+        # Mint a PAT for authenticated checks
+        st, _, tok_data = self._http(
+            "/api/auth/token",
+            method="POST",
+            data=json.dumps({"username": "alice", "password": "secret123"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 201, tok_data)
+        token = json.loads(tok_data)["token"]
+        auth_hdr = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+
+        # Create a private repo to verify 401 guard
+        st, _, c_body = self._http(
+            "/api/repos",
+            method="POST",
+            data=json.dumps({"owner": "alice", "name": "SecretInspect", "is_private": True}).encode("utf-8"),
+            headers=auth_hdr,
+        )
+        self.assertEqual(st, 201, c_body)
+
+        # 1. GET /api/repos/<o>/<r>/tree (root + readme + subdir)
+        st, _, body = self._http("/api/repos/AchillesOrg/AUPL/tree")
+        self.assertEqual(st, 200, body)
+        tree = json.loads(body)
+        self.assertEqual(tree["path"], "")
+        names = [e["name"] for e in tree["entries"]]
+        self.assertIn("compiler", names)
+        self.assertIn("README.md", names)
+        self.assertIsNotNone(tree["readme"])
+        self.assertEqual(tree["readme"]["name"], "README.md")
+        self.assertIn("AUPL", tree["readme"]["content"])
+
+        st, _, body = self._http("/api/repos/AchillesOrg/AUPL/tree?path=compiler")
+        self.assertEqual(st, 200, body)
+        sub_tree = json.loads(body)
+        self.assertEqual(sub_tree["path"], "compiler")
+        self.assertEqual([e["name"] for e in sub_tree["entries"]], ["auplc.aupl"])
+
+        # Private repo tree requires auth
+        st, _, _ = self._http("/api/repos/alice/SecretInspect/tree")
+        self.assertEqual(st, 401)
+        st, _, body = self._http("/api/repos/alice/SecretInspect/tree", headers=auth_hdr)
+        self.assertEqual(st, 200, body)
+        self.assertEqual(json.loads(body)["entries"], [])
+
+        # 2. GET /api/repos/<o>/<r>/blob with offline explain
+        st, _, body = self._http("/api/repos/AchillesOrg/AUPL/blob?path=compiler/auplc.aupl")
+        self.assertEqual(st, 200, body)
+        blob = json.loads(body)
+        self.assertEqual(blob["path"], "compiler/auplc.aupl")
+        self.assertEqual(blob["language"], "AUPL")
+        self.assertFalse(blob["is_binary"])
+        self.assertIn("fn parse_node", blob["content"])
+        self.assertIsInstance(blob["explain"], dict)
+        self.assertIn("parse_node", blob["explain"]["symbols"])
+        self.assertGreater(len(blob["explain"]["lines"]), 0)
+
+        st, _, _ = self._http("/api/repos/AchillesOrg/AUPL/blob?path=does-not-exist.aupl")
+        self.assertEqual(st, 404)
+        st, _, _ = self._http("/api/repos/alice/SecretInspect/blob?path=secret.txt")
+        self.assertEqual(st, 401)
+
+        # 3. GET /api/repos/<o>/<r>/commits & /commits/<sha>
+        st, _, body = self._http("/api/repos/AchillesOrg/AUPL/commits?limit=10")
+        self.assertEqual(st, 200, body)
+        commits = json.loads(body)["commits"]
+        self.assertGreaterEqual(len(commits), 1)
+        sha = commits[0]["sha"]
+
+        st, _, body = self._http(f"/api/repos/AchillesOrg/AUPL/commits/{sha}")
+        self.assertEqual(st, 200, body)
+        cdetail = json.loads(body)
+        self.assertEqual(cdetail["commit"]["sha"], sha)
+        self.assertIn("compiler/auplc.aupl", cdetail["diff"])
+        self.assertIn("+fn parse_node", cdetail["diff"])
+
+        st, _, _ = self._http("/api/repos/alice/SecretInspect/commits")
+        self.assertEqual(st, 401)
+
+        # 4. POST /api/orgs/<org>/follow
+        st, _, _ = self._http("/api/orgs/AchillesOrg/follow", method="POST", data=b"{}")
+        self.assertEqual(st, 401)
+
+        st, _, body = self._http("/api/orgs/AchillesOrg/follow", method="POST", data=b"{}", headers=auth_hdr)
+        self.assertEqual(st, 200, body)
+        f1 = json.loads(body)
+        self.assertTrue(f1["following"])
+        self.assertGreaterEqual(f1["follower_count"], 1)
+
+        # Toggle again -> unfollow
+        st, _, body = self._http("/api/orgs/AchillesOrg/follow", method="POST", data=b"{}", headers=auth_hdr)
+        self.assertEqual(st, 200, body)
+        f2 = json.loads(body)
+        self.assertFalse(f2["following"])
+        self.assertEqual(f2["follower_count"], f1["follower_count"] - 1)
+
 
 class TestAhTUIAndNonTTY(unittest.TestCase):
     def test_tui_state_navigation_filter_and_modes(self) -> None:
@@ -1524,10 +1623,155 @@ class TestAhTUIAndNonTTY(unittest.TestCase):
     def test_keyboard_interrupt_exits_cleanly(self) -> None:
         with mock.patch("curses.wrapper", side_effect=KeyboardInterrupt):
             self.assertEqual(ah_cli._run_curses_tui("http://127.0.0.1:1", ""), 0)
+            from achilleshub import ah_tui
+            self.assertEqual(ah_tui.run_tui("http://127.0.0.1:1", ""), 0)
         with mock.patch("achilleshub.ah_cli.cmd_repo_list", side_effect=KeyboardInterrupt):
             # Patch parser's func via build_parser or direct KeyboardInterrupt inside main
             with mock.patch("achilleshub.ah_cli.load_config", side_effect=KeyboardInterrupt):
                 self.assertEqual(ah_cli.main(["repo", "list"]), 130)
+
+    def test_full_tui_tabs_repo_view_explain_and_help(self) -> None:
+        from achilleshub import ah_tui
+
+        repos = [
+            {"id": 1, "owner": "AchillesOrg", "name": "AUPL", "default_branch": "main", "description": "Lang"},
+            {"id": 2, "owner": "alice", "name": "demo", "default_branch": "main", "description": "Mine"},
+        ]
+        state = ah_tui.TUIState("https://hub.mandrusia.tech", token="ahp_test123456", repos=repos, username="alice")
+
+        # 1. Top-level tab switching 1-5 and Tab
+        self.assertEqual(state.active_tab, "repos")
+        self.assertEqual(state.handle_key(ord("2")), "ensure_orgs")
+        self.assertEqual(state.active_tab, "orgs")
+        self.assertEqual(state.handle_key(ord("3")), "ensure_monthly")
+        self.assertEqual(state.active_tab, "monthly")
+        self.assertEqual(state.handle_key(ord("4")), "ensure_search")
+        self.assertEqual(state.active_tab, "search")
+        self.assertEqual(state.handle_key(ord("5")), "ensure_account")
+        self.assertEqual(state.active_tab, "account")
+        self.assertEqual(state.handle_key(9), "ensure_repos")  # Tab wraps back to repos
+        self.assertEqual(state.active_tab, "repos")
+
+        # 2. Mine vs All toggle (m) and quick actions (s, F, S, N)
+        self.assertIsNone(state.handle_key(ord("m")))
+        self.assertTrue(state.mine_only)
+        self.assertEqual(len(state.filtered_repos()), 1)
+        self.assertEqual(state.selected_repo()["name"], "demo")
+        self.assertIsNone(state.handle_key(ord("m")))
+        self.assertFalse(state.mine_only)
+        self.assertEqual(state.handle_key(ord("s")), "star_repo")
+        self.assertEqual(state.handle_key(ord("F")), "fork_repo")
+        self.assertEqual(state.handle_key(ord("S")), "sync_repo")
+        self.assertEqual(state.handle_key(ord("N")), "create_repo")
+
+        # 3. Enter Full Repo View -> Files -> Subdir -> File Viewer -> Explain toggle
+        self.assertEqual(state.handle_key(10), "load_repo_files")
+        self.assertEqual(state.mode, "repo_view")
+        self.assertEqual(state.repo_subtab, "files")
+
+        state.tree_entries = [
+            {"name": "src", "path": "src", "type": "tree", "size": 0},
+            {"name": "main.aupl", "path": "main.aupl", "type": "blob", "size": 120},
+        ]
+        # Enter subdir
+        self.assertEqual(state.handle_key(10), "load_repo_files")
+        self.assertEqual(state.tree_path, "src")
+        # Backspace goes up
+        self.assertEqual(state.handle_key(127), "load_repo_files")
+        self.assertEqual(state.tree_path, "")
+
+        # Select file and open blob viewer
+        state.tree_entries = [
+            {"name": "src", "path": "src", "type": "tree", "size": 0},
+            {"name": "main.aupl", "path": "main.aupl", "type": "blob", "size": 120},
+        ]
+        state.handle_key(ord("j"))
+        self.assertEqual(state.handle_key(10), "load_repo_blob")
+        self.assertEqual(state.repo_view_detail, "blob")
+        self.assertFalse(state.explain_mode)
+        # Toggle Offline Explain Mode with 'e'
+        self.assertIsNone(state.handle_key(ord("e")))
+        self.assertTrue(state.explain_mode)
+        self.assertIsNone(state.handle_key(ord("e")))
+        self.assertFalse(state.explain_mode)
+        # Esc closes blob viewer back to files list
+        self.assertIsNone(state.handle_key(27))
+        self.assertIsNone(state.repo_view_detail)
+
+        # 4. Repo sub-tabs: R (README), C (Commits + Diff), i (Issues), p (PRs), t (Releases)
+        self.assertEqual(state.handle_key(ord("R")), "load_repo_readme")
+        self.assertEqual(state.repo_subtab, "readme")
+
+        self.assertEqual(state.handle_key(ord("C")), "load_repo_commits")
+        self.assertEqual(state.repo_subtab, "commits")
+        state.repo_commits = [{"sha": "abc1234", "subject": "Init"}]
+        self.assertEqual(state.handle_key(10), "load_commit_diff")
+        self.assertEqual(state.repo_view_detail, "diff")
+        self.assertIsNone(state.handle_key(ord("b")))
+        self.assertIsNone(state.repo_view_detail)
+
+        self.assertEqual(state.handle_key(ord("i")), "load_repo_issues")
+        self.assertEqual(state.repo_subtab, "issues")
+        state.repo_issues = [{"number": 1, "title": "Bug", "state": "open"}]
+        self.assertEqual(state.handle_key(ord("n")), "create_issue")
+        self.assertEqual(state.handle_key(ord("a")), "comment_issue")
+        self.assertEqual(state.handle_key(ord("x")), "toggle_issue_state")
+        self.assertEqual(state.handle_key(10), "load_issue_detail")
+        self.assertEqual(state.repo_view_detail, "issue_detail")
+        self.assertIsNone(state.handle_key(27))
+
+        self.assertEqual(state.handle_key(ord("p")), "load_repo_prs")
+        self.assertEqual(state.repo_subtab, "prs")
+        state.repo_prs = [{"number": 1, "title": "Feature", "state": "open"}]
+        self.assertEqual(state.handle_key(ord("M")), "merge_pr")
+        self.assertEqual(state.handle_key(10), "load_pr_detail")
+        self.assertEqual(state.repo_view_detail, "pr_detail")
+        self.assertIsNone(state.handle_key(27))
+
+        self.assertEqual(state.handle_key(ord("t")), "load_repo_releases")
+        self.assertEqual(state.repo_subtab, "releases")
+
+        # Exit repo view back to repos list
+        self.assertIsNone(state.handle_key(ord("b")))
+        self.assertEqual(state.mode, "repos")
+
+        # 5. Orgs tab: follow, sync, Enter filters repos
+        state.handle_key(ord("2"))
+        state.orgs = [{"name": "AchillesOrg", "repo_count": 3}]
+        self.assertEqual(state.handle_key(ord("f")), "follow_org")
+        self.assertEqual(state.handle_key(ord("S")), "sync_org")
+        self.assertEqual(state.handle_key(10), "ensure_repos")
+        self.assertEqual(state.active_tab, "repos")
+        self.assertEqual(state.owner_filter, "AchillesOrg")
+
+        # 6. Monthly tab: vote
+        state.handle_key(ord("3"))
+        state.monthly_repos = [{"id": 1, "owner": "AchillesOrg", "name": "AUPL", "votes": 2}]
+        self.assertEqual(state.handle_key(ord("v")), "vote_monthly")
+
+        # 7. Search tab: prompt and open code match directly in blob viewer
+        state.handle_key(ord("4"))
+        self.assertEqual(state.handle_key(ord("/")), "prompt_search")
+        state.search_code = [{"owner": "AchillesOrg", "repo": "AUPL", "branch": "main", "path": "src/main.aupl", "line": 2, "text": "fn greet"}]
+        self.assertEqual(state.handle_key(10), "load_repo_blob")
+        self.assertEqual(state.mode, "repo_view")
+        self.assertEqual(state.repo_view_detail, "blob")
+        self.assertEqual(state.blob_path, "src/main.aupl")
+
+        # 8. Account tab: login & logout + auth update
+        state.handle_key(ord("5"))
+        self.assertEqual(state.handle_key(ord("L")), "login")
+        self.assertEqual(state.handle_key(ord("X")), "logout")
+        state.set_auth("ahp_newtoken", "bob", is_admin=True)
+        self.assertEqual(state.username, "bob")
+        self.assertTrue(state.is_admin)
+
+        # 9. Help overlay (?) opens and any key dismisses
+        self.assertFalse(state.show_help)
+        self.assertIsNone(state.handle_key(ord("?")))
+        self.assertTrue(state.show_help)
+        self.assertIsNone(state.handle_key(ord("x")))
+        self.assertFalse(state.show_help)
 
 
 if __name__ == "__main__":

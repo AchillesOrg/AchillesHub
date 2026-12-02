@@ -462,7 +462,13 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if path == "/api/orgs":
             user = get_current_user(self.db, self.headers)
             orgs = self.db.list_orgs(include_private_counts=user is not None)
-            self._send_json({"orgs": orgs})
+            enriched_orgs = []
+            for o in orgs:
+                item = dict(o)
+                item["follower_count"] = self.db.count_org_followers(int(o["id"]))
+                item["is_following"] = self.db.is_following_org(user["id"] if user else None, int(o["id"]))
+                enriched_orgs.append(item)
+            self._send_json({"orgs": enriched_orgs})
             return
 
         if path == "/api/search":
@@ -649,6 +655,120 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 t_item["zipball_url"] = f"{base_url}/{quote(repo['owner'])}/{quote(repo['name'])}/archive/{quote(t_name)}.zip"
                 releases.append(t_item)
             self._send_json({"owner": repo["owner"], "repo": repo["name"], "releases": releases})
+            return
+
+        m_api_tree = re.match(r"^/api/repos/([^/]+)/([^/]+)/tree$", path)
+        if m_api_tree:
+            owner, name = m_api_tree.group(1), m_api_tree.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            default_ref = repo.get("default_branch") or "main"
+            ref = (qs.get("ref") or [default_ref])[0].strip() or default_ref
+            subpath = (qs.get("path") or [""])[0].strip("/")
+            if is_empty_repo(rpath):
+                self._send_json({"ref": ref, "path": subpath, "entries": [], "readme": None})
+                return
+            if not resolve_ref(rpath, ref):
+                self._send_json({"error": f"Ref '{ref}' not found"}, status=404)
+                return
+            entries = list_tree(rpath, ref, subpath)
+            readme_tuple = find_readme(rpath, ref, subpath)
+            readme_obj = {"name": readme_tuple[0], "content": readme_tuple[1]} if readme_tuple else None
+            self._send_json({"ref": ref, "path": subpath, "entries": entries, "readme": readme_obj})
+            return
+
+        m_api_blob = re.match(r"^/api/repos/([^/]+)/([^/]+)/blob$", path)
+        if m_api_blob:
+            owner, name = m_api_blob.group(1), m_api_blob.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            default_ref = repo.get("default_branch") or "main"
+            ref = (qs.get("ref") or [default_ref])[0].strip() or default_ref
+            filepath = (qs.get("path") or [""])[0].strip("/")
+            if not filepath:
+                self._send_json({"error": "Query parameter 'path' is required"}, status=400)
+                return
+            raw = read_blob(rpath, ref, filepath)
+            if raw is None:
+                self._send_json({"error": f"File '{filepath}' not found at '{ref}'"}, status=404)
+                return
+            is_binary = b"\x00" in raw[:4096]
+            lang = detect_language(filepath, raw)
+            lang_name = lang.name if lang else "Text"
+            content: str | None = None
+            explain_data: dict[str, Any] | None = None
+            if not is_binary:
+                content = raw.decode("utf-8", errors="replace")
+                explain_data = explain_achilles_code(content, lang_name, filename=filepath)
+            self._send_json(
+                {
+                    "ref": ref,
+                    "path": filepath,
+                    "language": lang_name,
+                    "size": len(raw),
+                    "is_binary": is_binary,
+                    "content": content,
+                    "explain": explain_data,
+                }
+            )
+            return
+
+        m_api_commits = re.match(r"^/api/repos/([^/]+)/([^/]+)/commits$", path)
+        if m_api_commits:
+            owner, name = m_api_commits.group(1), m_api_commits.group(2)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            default_ref = repo.get("default_branch") or "main"
+            ref = (qs.get("ref") or [default_ref])[0].strip() or default_ref
+            try:
+                limit = int((qs.get("limit") or ["30"])[0])
+            except ValueError:
+                limit = 30
+            limit = max(1, min(limit, 200))
+            commits = [] if is_empty_repo(rpath) else list_commits(rpath, ref, limit=limit)
+            self._send_json({"ref": ref, "commits": commits})
+            return
+
+        m_api_commit_detail = re.match(r"^/api/repos/([^/]+)/([^/]+)/commits/([^/]+)$", path)
+        if m_api_commit_detail:
+            owner, name, sha = m_api_commit_detail.group(1), m_api_commit_detail.group(2), m_api_commit_detail.group(3)
+            repo = self.db.get_repo(owner, name)
+            user = get_current_user(self.db, self.headers)
+            if not repo:
+                self._send_json({"error": "Repository not found"}, status=404)
+                return
+            if not self._can_read_repo(repo, user):
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            rpath = repo_disk_path(self.app.data_dir, repo["owner"], repo["name"])
+            detail = get_commit_detail(rpath, sha)
+            if not detail:
+                self._send_json({"error": f"Commit '{sha}' not found"}, status=404)
+                return
+            diff_text = str(detail.get("diff") or "")
+            commit_meta = {k: v for k, v in detail.items() if k != "diff"}
+            self._send_json({"commit": commit_meta, "diff": diff_text})
             return
 
         # 3. Core Web UI routes
@@ -1405,6 +1525,21 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     pass
             res = sync_github_org(self.db, self.app.data_dir, org_name, sync_mode=mode)
             self._send_json(res, status=200 if res.get("ok") else 400)
+            return
+
+        m_api_org_follow = re.match(r"^/api/orgs/([^/]+)/follow$", path)
+        if m_api_org_follow:
+            user = get_current_user(self.db, self.headers)
+            if not user:
+                self._send_json({"error": "Authentication required"}, status=401)
+                return
+            org_name = m_api_org_follow.group(1)
+            org = self.db.get_org(org_name)
+            if not org:
+                self._send_json({"error": "Organization not found"}, status=404)
+                return
+            following, follower_count = self.db.toggle_org_follow(int(user["id"]), int(org["id"]))
+            self._send_json({"org": org["name"], "following": following, "follower_count": follower_count})
             return
 
         m_api_repo_sync = re.match(r"^/api/repos/([^/]+)/([^/]+)/sync$", path)
