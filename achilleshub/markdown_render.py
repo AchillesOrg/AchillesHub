@@ -9,7 +9,7 @@ from .languages import LANG_BY_NAME, _highlight_line
 
 
 _SAFE_HTML_TAGS = {
-    "p", "div", "img", "strong", "b", "em", "i", "br", "hr",
+    "p", "div", "img", "picture", "source", "strong", "b", "em", "i", "br", "hr",
     "a", "code", "h1", "h2", "h3", "h4", "h5", "h6",
     "details", "summary", "span", "sup", "sub",
 }
@@ -31,10 +31,13 @@ def _sanitize_html_tag(m: re.Match) -> str:
     for am in _HTML_ATTR_RE.finditer(attrs_raw):
         aname = am.group(1).lower()
         aval = (am.group(2) if am.group(2) is not None else am.group(3) if am.group(3) is not None else am.group(4) or "").strip()
-        if aname in ("src", "href"):
+        if aname in ("src", "href", "srcset"):
             if not aval.startswith(_SAFE_URL_PREFIXES):
                 continue
             clean_attrs.append(f'{aname}="{html.escape(aval, quote=True)}"')
+        elif aname == "media" and tag == "source":
+            if re.match(r"^[A-Za-z0-9\s():,-]+$", aval):
+                clean_attrs.append(f'media="{html.escape(aval, quote=True)}"')
         elif aname in ("alt", "title"):
             clean_attrs.append(f'{aname}="{html.escape(aval, quote=True)}"')
         elif aname == "align" and aval.lower() in ("left", "center", "right"):
@@ -46,7 +49,7 @@ def _sanitize_html_tag(m: re.Match) -> str:
     if tag == "a":
         clean_attrs.append('rel="noopener noreferrer"')
     attr_str = (" " + " ".join(clean_attrs)) if clean_attrs else ""
-    slash = " /" if (self_close or tag == "img") else ""
+    slash = " /" if (self_close or tag in ("img", "source")) else ""
     return f"<{tag}{attr_str}{slash}>"
 
 

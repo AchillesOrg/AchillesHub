@@ -2506,9 +2506,9 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                             raw_prefix = f"/{quote(canonical)}/{quote(profile_repo_name)}/raw/{quote(pref)}"
                             if cand_dir:
                                 raw_prefix = f"{raw_prefix}/{cand_dir}"
-                            # Rewrite relative image paths (./foo.png or foo.png) in HTML img tags & Markdown
+                            # Rewrite relative image paths (./foo.png or foo.png) in HTML img/source tags & Markdown
                             md_text = re.sub(
-                                r'(<img\b[^>]*?\bsrc=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
+                                r'(<(?:img|source)\b[^>]*?\b(?:src|srcset)=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
                                 rf"\1{raw_prefix}/\2\3",
                                 md_text,
                                 flags=re.IGNORECASE,
@@ -2637,7 +2637,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
             if readme:
                 raw_prefix = f"/{quote(repo['owner'])}/{quote(repo['name'])}/raw/{quote(default_ref, safe='')}"
                 md_text = re.sub(
-                    r'(<img\b[^>]*?\bsrc=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
+                    r'(<(?:img|source)\b[^>]*?\b(?:src|srcset)=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
                     rf"\1{raw_prefix}/\2\3",
                     readme[1],
                     flags=re.IGNORECASE,
@@ -2837,7 +2837,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 if subpath:
                     raw_prefix = f"{raw_prefix}/{quote(subpath, safe='/')}"
                 md_text = re.sub(
-                    r'(<img\b[^>]*?\bsrc=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
+                    r'(<(?:img|source)\b[^>]*?\b(?:src|srcset)=["\'])(?:\./)?(?!(?:https?:|data:|/))([^"\']+)(["\'])',
                     rf"\1{raw_prefix}/\2\3",
                     readme[1],
                     flags=re.IGNORECASE,

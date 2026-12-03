@@ -375,13 +375,31 @@ def sync_github_org(
     tok = resolve_github_token(db) if token is None else token
     renamed_from = ""
 
-    # Detect GitHub organization renames via /orgs/{gh_org} (or numeric /organizations/{id} fallback)
+    # Detect GitHub organization renames via /orgs/{gh_org}, numeric /organizations/{id}, or repo redirect probe
     meta_status, meta_data, _ = github_api_get(f"{GITHUB_API_BASE}/orgs/{urllib.parse.quote(gh_org)}", token=tok)
     if meta_status == 404 and int(org.get("github_org_id") or 0) > 0:
         meta_status, meta_data, _ = github_api_get(
             f"{GITHUB_API_BASE}/organizations/{int(org['github_org_id'])}",
             token=tok,
         )
+    if meta_status == 404:
+        # Fallback for orgs renamed before github_org_id was recorded: probe existing repos (GitHub redirects /repos/{old}/{repo})
+        for existing_repo in db.list_repos(owner=org["name"], include_private=True)[:5]:
+            rname = existing_repo.get("name") or ""
+            if not rname:
+                continue
+            rst, rdata, _ = github_api_get(
+                f"{GITHUB_API_BASE}/repos/{urllib.parse.quote(gh_org)}/{urllib.parse.quote(rname)}",
+                token=tok,
+            )
+            if rst == 200 and isinstance(rdata, dict) and isinstance(rdata.get("owner"), dict):
+                discovered = str(rdata["owner"].get("login") or "").strip()
+                if discovered and discovered.lower() != gh_org.lower():
+                    meta_status, meta_data, _ = github_api_get(
+                        f"{GITHUB_API_BASE}/orgs/{urllib.parse.quote(discovered)}",
+                        token=tok,
+                    )
+                    break
     if meta_status == 200 and isinstance(meta_data, dict):
         gh_id = int(meta_data.get("id") or 0)
         if gh_id:
@@ -402,6 +420,18 @@ def sync_github_org(
                 db.update_org(old_local_name, github_org=canonical_login)
                 org = db.get_org(old_local_name) or org
             gh_org = canonical_login
+        # Keep org profile metadata in sync with GitHub
+        gh_disp = str(meta_data.get("name") or "").strip()
+        gh_desc = str(meta_data.get("description") or "").strip()
+        gh_blog = str(meta_data.get("blog") or "").strip()
+        if gh_disp or gh_desc or gh_blog:
+            db.update_org(
+                org["name"],
+                display_name=gh_disp or None,
+                description=gh_desc or None,
+                website=gh_blog or None,
+            )
+            org = db.get_org(org["name"]) or org
 
     all_items: list[dict[str, Any]] = []
     next_url = f"{GITHUB_API_BASE}/orgs/{urllib.parse.quote(gh_org)}/repos?per_page=100&type=all"
