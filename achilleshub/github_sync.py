@@ -373,6 +373,35 @@ def sync_github_org(
 
     data_dir = _resolve_data_dir(db, git_ops)
     tok = resolve_github_token(db) if token is None else token
+    renamed_from = ""
+
+    # Detect GitHub organization renames via /orgs/{gh_org} (or numeric /organizations/{id} fallback)
+    meta_status, meta_data, _ = github_api_get(f"{GITHUB_API_BASE}/orgs/{urllib.parse.quote(gh_org)}", token=tok)
+    if meta_status == 404 and int(org.get("github_org_id") or 0) > 0:
+        meta_status, meta_data, _ = github_api_get(
+            f"{GITHUB_API_BASE}/organizations/{int(org['github_org_id'])}",
+            token=tok,
+        )
+    if meta_status == 200 and isinstance(meta_data, dict):
+        gh_id = int(meta_data.get("id") or 0)
+        if gh_id:
+            db.set_org_github_id(org["name"], gh_id)
+        canonical_login = str(meta_data.get("login") or "").strip()
+        if canonical_login and canonical_login.lower() != gh_org.lower():
+            old_local_name = org["name"]
+            if old_local_name.lower() == gh_org.lower():
+                try:
+                    from .git_ops import rename_owner_repos_dir
+                    rename_owner_repos_dir(data_dir, old_local_name, canonical_login)
+                    org = db.rename_org(old_local_name, canonical_login, new_github_org=canonical_login)
+                    renamed_from = old_local_name
+                except Exception:
+                    db.update_org(old_local_name, github_org=canonical_login)
+                    org = db.get_org(old_local_name) or org
+            else:
+                db.update_org(old_local_name, github_org=canonical_login)
+                org = db.get_org(old_local_name) or org
+            gh_org = canonical_login
 
     all_items: list[dict[str, Any]] = []
     next_url = f"{GITHUB_API_BASE}/orgs/{urllib.parse.quote(gh_org)}/repos?per_page=100&type=all"
@@ -445,6 +474,7 @@ def sync_github_org(
         "ok": len(errors) == 0,
         "org": org["name"],
         "github_org": gh_org,
+        "renamed_from": renamed_from,
         "total": len(all_items),
         "created": created,
         "updated": updated,

@@ -587,6 +587,36 @@ def find_readme(repo_path: str, ref: str, subpath: str = "") -> tuple[str, str] 
     return chosen["name"], raw.decode("utf-8", errors="replace")
 
 
+def rename_owner_repos_dir(data_dir: str, old_owner: str, new_owner: str) -> None:
+    """Move all bare repositories on disk from data/repos/<old_owner> to data/repos/<new_owner>."""
+    if not old_owner or not new_owner or old_owner == new_owner:
+        return
+    base = os.path.join(os.path.abspath(data_dir), "repos")
+    old_dir = os.path.join(base, old_owner)
+    new_dir = os.path.join(base, new_owner)
+    if not os.path.isdir(old_dir):
+        return
+    # Handle case-only rename on case-insensitive filesystems (macOS) via a temporary hop
+    if old_owner.lower() == new_owner.lower():
+        tmp_dir = os.path.join(base, f".{old_owner}.rename-{os.getpid()}")
+        os.rename(old_dir, tmp_dir)
+        os.rename(tmp_dir, new_dir)
+        return
+    if not os.path.exists(new_dir):
+        os.makedirs(base, exist_ok=True)
+        shutil.move(old_dir, new_dir)
+        return
+    for entry in os.listdir(old_dir):
+        src = os.path.join(old_dir, entry)
+        dst = os.path.join(new_dir, entry)
+        if not os.path.exists(dst):
+            shutil.move(src, dst)
+    try:
+        os.rmdir(old_dir)
+    except OSError:
+        pass
+
+
 def delete_bare_repo(data_dir: str, owner: str, name: str) -> None:
     """Remove a bare repository directory from disk if it exists."""
     path = repo_disk_path(data_dir, owner, name)

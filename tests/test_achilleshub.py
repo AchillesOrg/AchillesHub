@@ -1772,6 +1772,93 @@ class TestAchillesHubEndToEnd(unittest.TestCase):
         self.assertIn("inline-comment-box", pr_html)
         self.assertIn("Nice greeting message!", pr_html)
 
+    def test_org_rename_redirects_git_clone_and_github_sync(self) -> None:
+        from unittest import mock
+        from achilleshub.git_ops import commit_file_to_bare_repo
+        from achilleshub.github_sync import sync_github_org
+
+        # 1. Create an org and a repo with a commit inside it
+        self.server.app.db.create_org("OldOrg", display_name="OldOrg", github_org="OldOrg", sync_mode="pull")
+        self.server.app.db.create_repo("OldOrg", "DemoRepo", description="test repo")
+        rpath = create_bare_repo(self.data_dir, "OldOrg", "DemoRepo")
+        ok, err = commit_file_to_bare_repo(
+            rpath,
+            branch="main",
+            filepath="README.md",
+            content_bytes=b"# DemoRepo\n",
+            message="init",
+            author_name="alice",
+            author_email="alice@achilleshub.local",
+        )
+        self.assertTrue(ok, err)
+
+        # 2. Rename OldOrg -> MidOrg via POST /OldOrg/rename (admin)
+        st, hdrs, _ = self._http(
+            "/OldOrg/rename",
+            method="POST",
+            data=urllib.parse.urlencode({"new_name": "MidOrg"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+        self.assertIn("/MidOrg/settings", hdrs.get("Location", ""))
+
+        # Disk directory moved and DB updated
+        self.assertTrue(os.path.isdir(os.path.join(self.data_dir, "repos", "MidOrg", "DemoRepo.git")))
+        self.assertFalse(os.path.exists(os.path.join(self.data_dir, "repos", "OldOrg")))
+        self.assertIsNotNone(self.server.app.db.get_repo("MidOrg", "DemoRepo"))
+
+        # 3. Chain another rename MidOrg -> FinalOrg and verify flattened 301 redirects
+        st, _, _ = self._http(
+            "/MidOrg/rename",
+            method="POST",
+            data=urllib.parse.urlencode({"new_name": "FinalOrg"}).encode("utf-8"),
+            headers={"Content-Type": "application/x-www-form-urlencoded", **self._auth_header()},
+            follow_redirects=False,
+        )
+        self.assertEqual(st, 303)
+
+        # Old org page, settings, and repo URLs all 301 redirect straight to FinalOrg
+        st, hdrs, _ = self._http("/OldOrg", follow_redirects=False)
+        self.assertEqual(st, 301)
+        self.assertEqual(hdrs.get("Location"), "/FinalOrg")
+
+        st, hdrs, _ = self._http("/OldOrg/settings", follow_redirects=False)
+        self.assertEqual(st, 301)
+        self.assertEqual(hdrs.get("Location"), "/FinalOrg/settings")
+
+        st, hdrs, _ = self._http("/OldOrg/DemoRepo/blob/main/README.md", follow_redirects=False)
+        self.assertEqual(st, 301)
+        self.assertEqual(hdrs.get("Location"), "/FinalOrg/DemoRepo/blob/main/README.md")
+
+        # 4. Git clone against the OLD org URL automatically follows HTTP 301!
+        clone_dst = os.path.join(self.data_dir, "cloned_via_old_org")
+        cp = subprocess.run(
+            ["git", "clone", f"http://127.0.0.1:{self.port}/OldOrg/DemoRepo.git", clone_dst],
+            capture_output=True,
+            text=True,
+            env=self._git_env(),
+        )
+        self.assertEqual(cp.returncode, 0, cp.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(clone_dst, "README.md")))
+
+        # 5. GitHub org rename auto-detection during sync_github_org
+        def fake_gh_get(url: str, token: str | None = None):
+            if url.endswith("/orgs/FinalOrg"):
+                return 200, {"id": 998877, "login": "RenamedOnGH"}, {}
+            if "/orgs/RenamedOnGH/repos" in url:
+                return 200, [], {}
+            return 404, {"message": "Not Found"}, {}
+
+        with mock.patch("achilleshub.github_sync.github_api_get", side_effect=fake_gh_get):
+            res = sync_github_org(self.server.app.db, self.data_dir, "FinalOrg", sync_mode="pull", token="fake")
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["org"], "RenamedOnGH")
+        self.assertEqual(res["renamed_from"], "FinalOrg")
+        self.assertEqual(self.server.app.db.resolve_org_redirect("OldOrg"), "RenamedOnGH")
+        self.assertEqual(self.server.app.db.resolve_org_redirect("FinalOrg"), "RenamedOnGH")
+        self.assertTrue(os.path.isdir(os.path.join(self.data_dir, "repos", "RenamedOnGH", "DemoRepo.git")))
+
 
 class TestAhTUIAndNonTTY(unittest.TestCase):
     def test_tui_state_navigation_filter_and_modes(self) -> None:

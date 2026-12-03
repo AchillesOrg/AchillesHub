@@ -123,6 +123,7 @@ def render_org_settings_page(
     flash: str = "",
     error: str = "",
     prefs: dict[str, Any] | None = None,
+    redirects: list[dict[str, Any]] | None = None,
 ) -> str:
     name = org["name"]
     mode = org.get("sync_mode") or "off"
@@ -164,7 +165,7 @@ def render_org_settings_page(
         </form>
       </div>
 
-      <div class="card" style="padding:18px 20px;">
+      <div class="card" style="padding:18px 20px;margin-bottom:16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
           <div>
             <h2 style="margin:0 0 4px;font-size:14.5px;">Sync repositories from GitHub</h2>
@@ -177,6 +178,23 @@ def render_org_settings_page(
             <button class="btn btn-sm btn-primary" type="submit">{ICON_SYNC} Sync Org Now</button>
           </form>
         </div>
+      </div>
+
+      <div class="card" style="padding:18px 20px;">
+        <h2 style="margin:0 0 6px;font-size:14.5px;">Rename Organization</h2>
+        <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);">
+          Moves all repositories on disk and in the database to the new name. Previous URLs and <code>git clone</code> / <code>git fetch</code> remotes automatically redirect (HTTP 301) to the new name.
+        </p>
+        <form method="post" action="/{quote(name)}/rename" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="text" name="new_name" required value="{esc(name)}" placeholder="new-org-name" style="max-width:260px;">
+          <button class="btn btn-sm" type="submit">Rename organization</button>
+        </form>
+        {"".join([
+            '<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);">',
+            'Active redirects: ',
+            ', '.join(f'<code>/{esc(r["old_name"])}</code>' for r in (redirects or [])),
+            ' &rarr; <code>/' + esc(name) + '</code></div>',
+        ]) if redirects else ''}
       </div>
     </div>
     """

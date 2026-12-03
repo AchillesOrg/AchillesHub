@@ -56,6 +56,7 @@ from .git_ops import (
     list_tree,
     merge_pr_branches,
     read_blob,
+    rename_owner_repos_dir,
     repo_disk_path,
     resolve_ref,
     run_git_http_backend,
@@ -382,6 +383,14 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         if extra_headers:
             headers.extend(extra_headers)
         self._send_bytes(HTTPStatus.SEE_OTHER, b"", "text/plain; charset=utf-8", headers)
+
+    def _redirect_permanent(self, location: str) -> None:
+        self._send_bytes(
+            HTTPStatus.MOVED_PERMANENTLY,
+            b"",
+            "text/plain; charset=utf-8",
+            [("Location", location)],
+        )
 
     def _send_401_basic(self, message: str = "Authentication required") -> None:
         self._send_bytes(
@@ -1138,6 +1147,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
 
         if len(parts) == 2 and parts[1] == "settings":
             org = self.db.get_org(parts[0])
+            if not org:
+                redir_org = self.db.resolve_org_redirect(parts[0])
+                if redir_org:
+                    self._redirect_permanent(f"/{quote(redir_org)}/settings")
+                    return
             if org and not self.db.get_repo(parts[0], "settings"):
                 if not user:
                     self._redirect("/login")
@@ -1152,6 +1166,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                         flash=(qs.get("flash") or [""])[0],
                         error=(qs.get("error") or [""])[0],
                         prefs=prefs,
+                        redirects=self.db.list_org_redirects(org["name"]),
                     )
                 )
                 return
@@ -1162,6 +1177,12 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 repo_name = repo_name[:-4]
             repo = self.db.get_repo(owner, repo_name)
             if not repo:
+                redir_org = self.db.resolve_org_redirect(owner)
+                if redir_org and self.db.get_repo(redir_org, repo_name):
+                    tail = "/".join(quote(p, safe="") for p in parts[1:])
+                    q_suffix = f"?{parsed.query}" if parsed.query else ""
+                    self._redirect_permanent(f"/{quote(redir_org)}/{tail}{q_suffix}")
+                    return
                 self._send_404(f"Repository {owner}/{repo_name} not found.")
                 return
             if not self._can_read_repo(repo, user):
@@ -2252,7 +2273,7 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                 self._send_404()
                 return
 
-        if len(parts) == 2 and parts[1] in ("settings", "sync"):
+        if len(parts) == 2 and parts[1] in ("settings", "sync", "rename"):
             org = self.db.get_org(parts[0])
             if org and not self.db.get_repo(parts[0], parts[1]):
                 if not user:
@@ -2273,12 +2294,36 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
                     )
                     self._redirect(f"/{quote(org['name'])}/settings?flash=" + quote("Organization settings saved."))
                     return
+                if parts[1] == "rename":
+                    raw_new = form.get("new_name", "").strip()
+                    try:
+                        new_slug = validate_slug(raw_new, "organization name")
+                        old_name = org["name"]
+                        if new_slug == old_name:
+                            self._redirect(f"/{quote(old_name)}/settings?flash=" + quote("Organization name unchanged."))
+                            return
+                        renamed = self.db.rename_org(old_name, new_slug)
+                        rename_owner_repos_dir(self.app.data_dir, old_name, renamed["name"])
+                        self.app._lang_cache.clear()
+                        self.app._commit_cache.clear()
+                    except Exception as exc:
+                        self._redirect(f"/{quote(org['name'])}/settings?error=" + quote(str(exc)[:240]))
+                        return
+                    self._redirect(
+                        f"/{quote(renamed['name'])}/settings?flash="
+                        + quote(f"Renamed organization '{old_name}' to '{renamed['name']}'. Old URLs and Git remotes now redirect automatically.")
+                    )
+                    return
                 if parts[1] == "sync":
                     mode = org.get("sync_mode") if org.get("sync_mode") in ("pull", "bidirectional") else "bidirectional"
                     res = sync_github_org(self.db, self.app.data_dir, org["name"], sync_mode=mode)
-                    ret = form.get("return_to", "").strip() or f"/{quote(org['name'])}"
+                    target_org = res.get("org") or org["name"]
+                    ret = form.get("return_to", "").strip() or f"/{quote(target_org)}"
+                    if res.get("renamed_from") and ret.startswith(f"/{quote(org['name'])}"):
+                        ret = ret.replace(f"/{quote(org['name'])}", f"/{quote(target_org)}", 1)
                     if res.get("ok"):
-                        msg = f"Synced {res.get('total', 0)} repos from GitHub ({res.get('created', 0)} created, {res.get('updated', 0)} updated)."
+                        prefix = f"Renamed '{res['renamed_from']}' to '{target_org}' and synced " if res.get("renamed_from") else "Synced "
+                        msg = f"{prefix}{res.get('total', 0)} repos from GitHub ({res.get('created', 0)} created, {res.get('updated', 0)} updated)."
                         self._redirect(f"{ret}?flash=" + quote(msg))
                     else:
                         err = res.get("error") or "; ".join(res.get("errors") or ["Sync failed"])
@@ -2368,6 +2413,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         owner, repo_name, subpath = match.group(1), match.group(2), match.group(3)
         repo = self.db.get_repo(owner, repo_name)
         if not repo:
+            redir_org = self.db.resolve_org_redirect(owner)
+            if redir_org and self.db.get_repo(redir_org, repo_name):
+                q_suffix = f"?{query_string}" if query_string else ""
+                self._redirect_permanent(f"/{quote(redir_org)}/{quote(repo_name)}.git/{subpath}{q_suffix}")
+                return
             self._send_bytes(404, b"Repository not found", "text/plain")
             return
 
@@ -2429,6 +2479,11 @@ class AchillesHubHandler(BaseHTTPRequestHandler):
         org = self.db.get_org(owner)
         acct = self.db.get_user_by_username(owner)
         if not org and not acct:
+            redir_org = self.db.resolve_org_redirect(owner)
+            if redir_org:
+                q_suffix = f"?tab={quote(tab)}" if tab and tab != "overview" else ""
+                self._redirect_permanent(f"/{quote(redir_org)}{q_suffix}")
+                return
             self._send_404(f"Account '{owner}' not found.")
             return
         canonical = org["name"] if org else acct["username"]

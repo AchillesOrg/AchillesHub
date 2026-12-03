@@ -64,8 +64,15 @@ CREATE TABLE IF NOT EXISTS orgs (
     description TEXT NOT NULL DEFAULT '',
     website TEXT NOT NULL DEFAULT '',
     github_org TEXT NOT NULL DEFAULT '',
+    github_org_id INTEGER NOT NULL DEFAULT 0,
     sync_mode TEXT NOT NULL DEFAULT 'off',
     last_synced_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS org_redirects (
+    old_name TEXT PRIMARY KEY COLLATE NOCASE,
+    new_name TEXT NOT NULL COLLATE NOCASE,
     created_at TEXT NOT NULL
 );
 
@@ -227,6 +234,7 @@ class Database:
                     [
                         ("website", "TEXT NOT NULL DEFAULT ''"),
                         ("github_org", "TEXT NOT NULL DEFAULT ''"),
+                        ("github_org_id", "INTEGER NOT NULL DEFAULT 0"),
                         ("sync_mode", "TEXT NOT NULL DEFAULT 'off'"),
                         ("last_synced_at", "TEXT NOT NULL DEFAULT ''"),
                     ],
@@ -653,6 +661,130 @@ class Database:
                 conn.commit()
                 row = conn.execute("SELECT * FROM orgs WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
                 return dict(row) if row else None
+            finally:
+                conn.close()
+
+    def set_org_github_id(self, name: str, github_org_id: int) -> None:
+        if not github_org_id:
+            return
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    "UPDATE orgs SET github_org_id = ? WHERE name = ? COLLATE NOCASE",
+                    (int(github_org_id), name),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+    def resolve_org_redirect(self, old_name: str) -> str | None:
+        """Follow org_redirects chain to the current canonical org name, or None."""
+        cur = old_name.strip()
+        if not cur:
+            return None
+        seen: set[str] = {cur.lower()}
+        target: str | None = None
+        for _ in range(10):
+            row = self._fetchone(
+                "SELECT new_name FROM org_redirects WHERE old_name = ? COLLATE NOCASE",
+                (cur,),
+            )
+            if not row:
+                break
+            nxt = str(row["new_name"]).strip()
+            if not nxt or nxt.lower() in seen:
+                break
+            seen.add(nxt.lower())
+            target = nxt
+            cur = nxt
+        if not target:
+            return None
+        org = self.get_org(target)
+        return str(org["name"]) if org else None
+
+    def list_org_redirects(self, org_name: str) -> list[dict[str, Any]]:
+        return self._fetchall(
+            "SELECT old_name, new_name, created_at FROM org_redirects WHERE new_name = ? COLLATE NOCASE ORDER BY old_name ASC",
+            (org_name,),
+        )
+
+    def rename_org(
+        self,
+        old_name: str,
+        new_name: str,
+        *,
+        new_github_org: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically rename an organization, update all owned repos, and record a redirect."""
+        old_clean = old_name.strip()
+        new_clean = new_name.strip()
+        if not old_clean or not new_clean:
+            raise ValueError("Organization name cannot be empty.")
+        now = utcnow_iso()
+        with self._lock:
+            conn = self._connect()
+            try:
+                org_row = conn.execute(
+                    "SELECT * FROM orgs WHERE name = ? COLLATE NOCASE",
+                    (old_clean,),
+                ).fetchone()
+                if not org_row:
+                    raise ValueError(f"Organization '{old_clean}' not found.")
+                canonical_old = str(org_row["name"])
+                if canonical_old == new_clean:
+                    return dict(org_row)
+                # Case-only rename is allowed without conflict check
+                if canonical_old.lower() != new_clean.lower():
+                    conflict_org = conn.execute(
+                        "SELECT id FROM orgs WHERE name = ? COLLATE NOCASE",
+                        (new_clean,),
+                    ).fetchone()
+                    if conflict_org:
+                        raise ValueError(f"Organization '{new_clean}' already exists.")
+                    conflict_user = conn.execute(
+                        "SELECT id FROM users WHERE username = ? COLLATE NOCASE",
+                        (new_clean,),
+                    ).fetchone()
+                    if conflict_user:
+                        raise ValueError(f"Username '{new_clean}' is already taken.")
+
+                gh_org_cur = str(org_row["github_org"] or "")
+                if new_github_org is not None:
+                    gh_org_next = new_github_org.strip()
+                elif gh_org_cur.lower() == canonical_old.lower():
+                    gh_org_next = new_clean
+                else:
+                    gh_org_next = gh_org_cur
+
+                display_next = (
+                    new_clean
+                    if str(org_row["display_name"] or "").strip().lower() == canonical_old.lower()
+                    else str(org_row["display_name"] or new_clean)
+                )
+
+                conn.execute(
+                    "UPDATE orgs SET name = ?, display_name = ?, github_org = ? WHERE id = ?",
+                    (new_clean, display_next, gh_org_next, org_row["id"]),
+                )
+                conn.execute(
+                    "UPDATE repos SET owner = ? WHERE owner = ? COLLATE NOCASE",
+                    (new_clean, canonical_old),
+                )
+                # Reclaim any old redirect that used new_clean as its source, flatten existing chains, and add new redirect
+                conn.execute("DELETE FROM org_redirects WHERE old_name = ? COLLATE NOCASE", (new_clean,))
+                conn.execute(
+                    "UPDATE org_redirects SET new_name = ? WHERE new_name = ? COLLATE NOCASE",
+                    (new_clean, canonical_old),
+                )
+                if canonical_old.lower() != new_clean.lower():
+                    conn.execute(
+                        "INSERT OR REPLACE INTO org_redirects (old_name, new_name, created_at) VALUES (?, ?, ?)",
+                        (canonical_old, new_clean, now),
+                    )
+                conn.commit()
+                updated = conn.execute("SELECT * FROM orgs WHERE id = ?", (org_row["id"],)).fetchone()
+                return dict(updated)
             finally:
                 conn.close()
 
