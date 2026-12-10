@@ -730,7 +730,7 @@ Short, clear description of what this project does.
 ## Installation
 
 ```bash
-git clone https://hub.mandrusia.tech/owner/project.git
+git clone https://hub.mandrusia.com/owner/project.git
 cd project
 ```
 

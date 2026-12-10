@@ -21,7 +21,7 @@ from typing import Any
 
 from . import __version__
 
-DEFAULT_HOST = "https://hub.mandrusia.tech"
+DEFAULT_HOST = "https://hub.mandrusia.com"
 
 
 def config_path() -> str:

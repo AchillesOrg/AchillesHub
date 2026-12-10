@@ -1,6 +1,6 @@
 # AchillesHub
 
-A small self-hosted Git forge, it runs [hub.mandrusia.tech](https://hub.mandrusia.tech). Pure Python 3.10+ standard library, SQLite and system `git`, no pip dependencies at all.
+A small self-hosted Git forge, it runs [hub.mandrusia.com](https://hub.mandrusia.com). Pure Python 3.10+ standard library, SQLite and system `git`, no pip dependencies at all.
 
 It does what I needed and not much more: real `git clone` and `git push` over HTTP, issues, language bars that actually know the Achilles languages (AUPL, Kestral, SayLang, ACH-Cpp, AchillesPY, FirePot, AchillesPseudocode, DPL, AchSH, KilnSH), DPL licence summaries in the sidebar, an offline Explain panel for Achilles code, and a terminal client. Achilles languages look like any other language unless you turn on the badges in `/settings`.
 
@@ -22,13 +22,13 @@ achilleshub import https://github.com/AchillesOrg/AUPL --owner AchillesOrg --nam
 ## Clone and push
 
 ```bash
-git clone https://hub.mandrusia.tech/AchillesOrg/AUPL.git
+git clone https://hub.mandrusia.com/AchillesOrg/AUPL.git
 ```
 
 To push, make a token at `/settings/tokens` and use it as your password. For private repos in scripts, send it as a header:
 
 ```bash
-git -c "http.extraheader=Authorization: Bearer $ACHILLESHUB_TOKEN" clone https://hub.mandrusia.tech/AchillesOrg/PrivateRepo.git
+git -c "http.extraheader=Authorization: Bearer $ACHILLESHUB_TOKEN" clone https://hub.mandrusia.com/AchillesOrg/PrivateRepo.git
 ```
 
 ## Terminal client
@@ -36,7 +36,7 @@ git -c "http.extraheader=Authorization: Bearer $ACHILLESHUB_TOKEN" clone https:/
 Installing it also gives you `ah` (same as `achhub`). Run it with no arguments for the TUI, `j`/`k` to move, `/` to filter, `i` for issues, `c` to clone, `o` to open in the browser, `q` to quit.
 
 ```bash
-ah auth login --host https://hub.mandrusia.tech --username alice --token ach_...
+ah auth login --host https://hub.mandrusia.com --username alice --token ach_...
 ah repo list
 ah repo clone AchillesOrg/AUPL
 ah repo create AchillesOrg/MyProject --desc "New project" --private

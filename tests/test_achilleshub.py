@@ -1880,7 +1880,7 @@ class TestAhTUIAndNonTTY(unittest.TestCase):
                 "languages": [{"name": "Kestral", "percent": 100.0, "bytes": 512, "color": "#38BDF8"}],
             },
         ]
-        state = ah_cli.TUIState("https://hub.mandrusia.tech", repos=repos)
+        state = ah_cli.TUIState("https://hub.mandrusia.com", repos=repos)
         self.assertEqual(state.selected_repo()["name"], "AUPL")
 
         # Navigate down / up with j / k
@@ -1947,7 +1947,7 @@ class TestAhTUIAndNonTTY(unittest.TestCase):
             {"id": 1, "owner": "AchillesOrg", "name": "AUPL", "default_branch": "main", "description": "Lang"},
             {"id": 2, "owner": "alice", "name": "demo", "default_branch": "main", "description": "Mine"},
         ]
-        state = ah_tui.TUIState("https://hub.mandrusia.tech", token="ahp_test123456", repos=repos, username="alice")
+        state = ah_tui.TUIState("https://hub.mandrusia.com", token="ahp_test123456", repos=repos, username="alice")
 
         # 1. Top-level tab switching 1-5 and Tab
         self.assertEqual(state.active_tab, "repos")
